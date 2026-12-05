@@ -32,6 +32,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: meta.name,
     slug: 'morrow',
+    ...(process.env.EXPO_PUBLIC_EAS_OWNER?.trim()
+      ? { owner: process.env.EXPO_PUBLIC_EAS_OWNER.trim() }
+      : {}),
     version: '1.0.0',
     orientation: 'portrait',
     scheme: meta.scheme,
@@ -84,7 +87,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       appEnv: APP_ENV,
       authEmailVerification: process.env.EXPO_PUBLIC_AUTH_EMAIL_VERIFICATION ?? '',
       eas: {
-        projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? '',
+        projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim() ?? '',
       },
     },
   };
