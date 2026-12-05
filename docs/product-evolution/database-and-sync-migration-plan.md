@@ -95,15 +95,15 @@ Statements inside `db.withTransactionAsync` (`PRAGMA foreign_keys = ON`):
 
 ### `0003_work_memory_schema.sql`
 - Creates `public.memory_sources`, `public.memory_items`, `public.memory_relations`, `public.ai_artifacts` matching [`work-memory-domain-model.md`](./work-memory-domain-model.md) with all `CHECK` constraints, `jsonb` columns, FKs, and indexes.
-- Creates `public.ai_usage_daily` (`user_id uuid`, `usage_date date`, `request_count integer`, `PRIMARY KEY (user_id, usage_date)`) for server-side Edge quota enforcement.
-- Adds `GIN` full-text index on `public.memory_items` (`to_tsvector('english', title || ' ' || body)`) for optional server-side retrieval later.
+- Adds `GIN` full-text index on `public.memory_items` (`to_tsvector('english', coalesce(title, '') || ' ' || coalesce(body, ''))`) for optional server-side retrieval later.
+- *(Reconciliation note for MOR-003: `public.ai_usage_daily` is intentionally deferred from `0003`/`0004` to the Phase 4 AI Gateway migration so quota tables ship together with the Edge AI Gateway implementation.)*
 
 ### `0004_work_memory_rls_and_functions.sql`
 1. Attach `public.set_updated_at()` `BEFORE UPDATE` triggers to `memory_sources`, `memory_items`, `memory_relations`, `ai_artifacts`.
-2. Enable and force RLS (`ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY`) on all 4 new user-owned tables with `SELECT`, `INSERT`, `UPDATE`, `DELETE` policies enforcing `auth.uid() = user_id`.
-3. Enable + force RLS on `public.ai_usage_daily` with `SELECT` only (`auth.uid() = user_id`); writes happen strictly inside Edge Functions using service role.
-4. **Cross-user FK integrity trigger** on `memory_items` and `memory_relations`: verifies referenced `project_id`, `activity_id`, `time_session_id`, `daily_note_id`, `source_id`, `from_memory_id`, `to_memory_id` belong to `NEW.user_id` so a malicious client cannot link to another user's UUID.
-5. **Update `public.delete_own_account()` RPC:** Delete `ai_artifacts`, `memory_relations`, `memory_items`, `memory_sources`, `ai_usage_daily` for `v_uid` **before** deleting `time_sessions`, `activities`, `projects`, `profiles`, `auth.users`.
+2. Attach `public.prevent_user_id_mutation()` (`BEFORE UPDATE`) on all 4 Work Memory tables and `public.prevent_memory_source_raw_text_mutation()` (`BEFORE UPDATE`) on `memory_sources` so provenance `raw_text` is immutable.
+3. Enable and force RLS (`ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY`) on all 4 new user-owned tables with `SELECT`, `INSERT`, `UPDATE` policies (`TO authenticated`, `auth.uid() = user_id`), explicit `FOR DELETE TO authenticated USING (false)`, and `REVOKE ALL ... FROM PUBLIC, anon` + `GRANT SELECT, INSERT, UPDATE ... TO authenticated` (soft-delete only for clients).
+4. **Cross-user FK integrity triggers** (`BEFORE INSERT OR UPDATE`) on `memory_sources`, `memory_items`, `memory_relations`, and `ai_artifacts`: verifies referenced `project_id`, `activity_id`, `time_session_id`, `daily_note_id`, `source_id`, `from_memory_id`, `to_memory_id`, `to_activity_id` belong to `NEW.user_id` so a malicious client cannot link to another user's UUID.
+5. **Update `public.delete_own_account()` RPC:** Delete `ai_artifacts`, `memory_relations`, `memory_items`, `memory_sources` for `v_uid` **before** deleting `time_sessions`, `activities`, `projects`, `daily_notes`, `saved_reports`, `reminders`, `sync_metadata`, `profiles`, `auth.users`. *(Phase 4 will extend `delete_own_account()` when `ai_usage_daily` is introduced.)*
 
 ---
 
