@@ -1,0 +1,148 @@
+# Morrow — Physical Android QA Execution Results
+
+**Reference Test Plan:** [`docs/android-device-qa.md`](./android-device-qa.md)  
+**Primary App:** Morrow (`Your work, remembered.`)  
+**Scope:** Physical Android device QA tracking across **Expo Go** (initial pass) and **EAS Development Build** (native/standalone validation).
+
+> [!IMPORTANT]
+> **Strict Integrity Rules**
+> - Every test case defaults to **`NOT RUN`** until executed manually on a physical Android device following the exact steps in [`docs/android-device-qa.md`](./android-device-qa.md).
+> - **Never** mark a test **`PASS`** based on code inspection, TypeScript checks, ESLint, Expo Doctor, or Jest automated unit/integration tests.
+> - **Never** fabricate timestamps, device outputs, Supabase database observations, or screenshots.
+> - Tests requiring native Android capabilities unavailable in Expo Go must be marked **`BLOCKED`** during an Expo Go-only pass (with the blocker noted) until re-tested on an **EAS Development Build**.
+
+---
+
+## 1. Status Definitions
+
+| Status | Meaning | When to Use |
+| :--- | :--- | :--- |
+| **`PASS`** | Executed on a physical Android device and all expected results + evidence checks were satisfied. | Physical device execution succeeded with zero regressions and verified evidence saved. |
+| **`FAIL`** | Executed on a physical Android device and actual behavior deviated from expected results, crashed, leaked data, or dropped persistence. | Log a reproducible bug in **Section 5**, link its `BUG-XXX` ID in the tracking table, and attach evidence. |
+| **`BLOCKED`** | Test could not be executed or completed due to an environmental, build, account, or dependency constraint. | Use during **Expo Go** runs for Dev-Build-only tests (`QA-AUTH-03`, `QA-TIMER-01`, `QA-UI-01`, `QA-NAV-01`, `QA-NOTIF-01`), or if an upstream blocker (e.g., broken login) prevents running downstream tests. |
+| **`NOT RUN`** | Default initial state. Test has not yet been executed on a physical Android device. | Leave as `NOT RUN` until physically tested. |
+
+---
+
+## 2. Test Session & Device Profiles
+
+Record each physical Android test device and runtime build used before updating Section 3.
+
+| Session ID | Tester | Date (YYYY-MM-DD) | Device Model & Manufacturer | Android OS Version | Environment (`Expo Go` / `EAS Dev Build`) | Build / App Version & Notes |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `SESS-01` | _TBD_ | _TBD_ | `realme 5i` (realme) — 4GB RAM | Android 10 | `Expo Go` | Initial physical device QA session; outcomes pending confirmation |
+| `SESS-02` | _TBD_ | _TBD_ | _TBD_ | _TBD_ | `EAS Development Build` | Full native verification pass (`expo-dev-client` / `com.morrow.app.dev`) |
+
+> [!NOTE]
+> **Android 10 + Expo Go Limitation (`QA-NOTIF-01`)**
+> - **Android 10 (API 29)** does **not** have the runtime `POST_NOTIFICATIONS` permission dialog (introduced in Android 13 / API 33); notifications are granted by default at install time and can only be turned off manually in Android System Settings.
+> - In **Expo Go**, notification settings and channels belong to the shared Expo Go host container rather than `com.morrow.app.dev`.
+> - Consequently, `QA-NOTIF-01` Step 2 (OS `Don't allow` prompt) cannot be exercised on **realme 5i (Android 10)** in Expo Go; an **EAS Development Build** on **Android 13+** is required for full runtime permission denial testing (while an EAS Development Build on Android 10 can only test manual system-settings disablement and quiet hours).
+
+---
+
+## 3. QA Execution Tracking Matrix (All 18 Test Cases)
+
+All 18 test cases from [`docs/android-device-qa.md`](./android-device-qa.md) are preserved below in exact ID order and defaulted to **`NOT RUN`**.
+
+### Phase A — Authentication & Two-Account Isolation (`QA-AUTH-*`)
+
+| Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `QA-AUTH-01` | Dev Signup & Onboarding | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-AUTH-02` | Invalid Creds & Duplicate | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-AUTH-03` | Persistence & Logout | Dev Build *(recommended; cold launcher kill)* | `NOT RUN` | — | — | — | — | — | — |
+| `QA-AUTH-04` | Two-Account Isolation | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-AUTH-05` | Legacy Unverified Account *(if applicable)* | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+
+### Phase B — Core Product Workflows (`QA-CORE-*`)
+
+| Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `QA-CORE-01` | Project CRUD / Archive / Delete | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-CORE-02` | Quick Note & Manual Overlap | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-CORE-03` | Activity Edit & Undo Delete | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-CORE-04` | Journal, Calendar & Search | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-CORE-05` | Reflection & Reports Editor | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+
+### Phase C — Timer Lifecycle (`QA-TIMER-*`)
+
+| Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `QA-TIMER-01` | Timer Background & Force-Stop | **EAS Dev Build** | `NOT RUN` | — | — | — | — | — | — |
+| `QA-TIMER-02` | Duplicate Timer & Discard | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+
+### Phase D — Offline Persistence & Supabase Sync (`QA-SYNC-*`)
+
+| Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `QA-SYNC-01` | Offline Capture & Reconnect | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-SYNC-02` | Sync Conflict Resolution | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+
+### Phase E — Android UX, Back Navigation, Notifications & Privacy (`QA-UI-*`, `QA-NAV-*`, `QA-NOTIF-*`, `QA-PRIV-*`)
+
+| Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `QA-UI-01` | Keyboard, Theme & Layouts | **EAS Dev Build** *(edge-to-edge native window)* | `NOT RUN` | — | — | — | — | — | — |
+| `QA-NAV-01` | Android Hardware Back | **EAS Dev Build** *(standalone launcher exit)* | `NOT RUN` | — | — | — | — | — | — |
+| `QA-NOTIF-01` | Notification Permissions | **EAS Dev Build** + **Android 13+** *(no `POST_NOTIFICATIONS` runtime prompt on Android 10)* | `NOT RUN` | — | — | — | — | — | — |
+| `QA-PRIV-01` | JSON Export & Account Delete | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+
+---
+
+## 4. Recommended Execution Order
+
+1. **Expo Go Pass (13 core/sync/privacy cases + conditional `QA-AUTH-05`):**
+   - Start with `QA-AUTH-01`, `QA-AUTH-02`, `QA-AUTH-04`, `QA-CORE-01`, `QA-CORE-02`.
+   - Continue with `QA-CORE-03`, `QA-CORE-04`, `QA-CORE-05`, `QA-TIMER-02`, `QA-SYNC-01`, `QA-SYNC-02`, `QA-PRIV-01` (and `QA-AUTH-05` if testing a pre-existing unverified Supabase user).
+   - Mark `QA-AUTH-03`, `QA-TIMER-01`, `QA-UI-01`, `QA-NAV-01`, and `QA-NOTIF-01` as **`BLOCKED`** during the Expo Go-only pass (Reason: *Requires EAS Development Build for native launcher/edge-to-edge/notification parity*).
+2. **EAS Development Build Pass (all 5 native-dependent cases + regression check):**
+   - Execute `QA-AUTH-03`, `QA-TIMER-01`, `QA-UI-01`, `QA-NAV-01`, and `QA-NOTIF-01`, plus any failed/blocked items from the Expo Go pass.
+
+---
+
+## 5. How to Report Reproducible Bugs
+
+Whenever a test case fails or reveals an unexpected UX/data defect:
+
+1. **Assign a Sequential Bug ID** (`BUG-001`, `BUG-002`, ...) and link it in the `Bug ID(s)` column of **Section 3**.
+2. **Capture Deterministic Steps to Reproduce** starting from a clean or clearly defined state (logged-in account, online/offline state, active project/timer).
+3. **Record Environment Details**: Device model, Android OS version, `Expo Go` vs. `EAS Dev Build`, Metro commit/branch, and network state (Wi-Fi / Cellular / Airplane Mode).
+4. **Collect Evidence Before Retrying or Clearing Data**:
+   - Screenshot or screen recording (`MP4`) of the UI failure or error banner.
+   - Relevant Metro console logs or Android `adb logcat` stack traces (`ReactNativeJS`, `SQLite`, `Supabase`).
+   - Supabase table state screenshot or SQL query result if sync/RLS is involved.
+   - **Security rule:** Redact all JWTs, refresh tokens, passwords, email addresses (if public), and `.env` keys before attaching logs or screenshots.
+5. **Assign Severity**:
+   - **`P0 — Blocker`**: Crash on launch, data loss, cross-account data leak / RLS bypass, broken auth preventing app use.
+   - **`P1 — Critical`**: Core workflow broken (sync stuck, timer lost on restart, export/delete fails, unreadable keyboard overlap blocking submit).
+   - **`P2 — Major`**: Degraded UX with workaround (visual misalignment, unclear error text, minor flicker).
+   - **`P3 — Minor`**: Cosmetic polish or copy typo.
+
+### Bug Log
+
+| Bug ID | Related Test ID | Severity | Summary | Environment / Device | Repro Steps | Expected vs. Actual | Evidence Ref | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| _None logged yet_ | — | — | — | — | — | — | — | — |
+
+---
+
+## 6. Final Release-Readiness Summary
+
+| Metric | Count | Percentage |
+| :--- | :---: | :---: |
+| **Total Test Cases** | **18** | **100%** |
+| **`PASS`** | 0 | 0% |
+| **`FAIL`** | 0 | 0% |
+| **`BLOCKED`** | 0 | 0% |
+| **`NOT RUN`** | 18 | 100% |
+
+### Release Gate Checklist
+
+- [ ] **Expo Go Functional Pass Complete (`realme 5i` / Android 10):** All Expo Go-compatible cases executed (`QA-AUTH-01`, `QA-AUTH-02`, `QA-AUTH-04`, `QA-CORE-01`..`05`, `QA-TIMER-02`, `QA-SYNC-01`..`02`, `QA-PRIV-01`, and `QA-AUTH-05` if applicable) with 0 open `P0`/`P1` bugs.
+- [ ] **EAS Development Build Pass Complete:** All native-dependent cases executed (`QA-AUTH-03`, `QA-TIMER-01`, `QA-UI-01`, `QA-NAV-01`, `QA-NOTIF-01`) with `PASS` status (note: `QA-NOTIF-01` OS `Don't allow` prompt requires an **Android 13+** device/emulator, as Android 10 lacks runtime `POST_NOTIFICATIONS`).
+- [ ] **Zero Open `P0` / `P1` Defects:** Every `FAIL` resolved and verified via re-test on physical hardware.
+- [ ] **RLS & Account Deletion Verified on Device:** `QA-AUTH-04` and `QA-PRIV-01` confirmed against live Supabase project.
+
+**Current Release Decision:** `HOLD — Pending Physical Android QA Execution`  
+**Automated Baseline Note:** Code-level checks (`typecheck`, `lint`, `Jest`, `expo-doctor`) are prerequisites only and do **not** satisfy physical device sign-off.
