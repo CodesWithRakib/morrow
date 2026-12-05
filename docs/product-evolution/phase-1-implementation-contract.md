@@ -4,6 +4,40 @@ Phase 1 delivers the **Work Memory data foundation, SQLite & Supabase schemas, r
 
 ---
 
+## Phase 1 Execution Tracking
+
+| Ticket | Title | Status | Last Verified |
+|---|---|---|---|
+| `MOR-001` | Domain Entities & Zod Validation Schemas | **Completed** | `2026-12-05` (`typecheck`, `lint`, `14/14` Jest suites / `83/83` tests) |
+| `MOR-002` | SQLite Migrations v4 & v5 (Additive Tables + Guarded FTS5) | Not Started | — |
+| `MOR-003` | Supabase Migrations (`0003` & `0004`) + RLS + `delete_own_account()` | Not Started | — |
+| `MOR-004` | `memoryRepository`, `aiArtifactRepository`, Detach-on-Delete & Export v2 | Not Started | — |
+| `MOR-005` | Sync Engine & Sync Policy Hardening + Work Memory Sync | Not Started | — |
+
+### `MOR-001` Completion Record
+- **Status:** Completed (`2026-12-05`)
+- **Exact Files Changed:**
+  - `src/domain/entities/index.ts`
+  - `src/domain/schemas/index.ts`
+  - `src/testing/__tests__/schemas.test.ts`
+  - `docs/product-evolution/phase-1-implementation-contract.md`
+- **Domain Contracts Implemented:**
+  - Types/Unions (`src/domain/entities/index.ts`): `WorkMemorySyncEntityType`, `MemoryKind`, `MemoryStatus`, `MemoryReviewStatus`, `MemoryImportance`, `MemorySourceType`, `MemoryRelationType`, `AiArtifactType`, `AiArtifactStatus`, `AiCitationEntityType`.
+  - Interfaces (`src/domain/entities/index.ts`): `MemorySource`, `MemoryItem`, `MemoryRelation`, `AiCitation`, `AiArtifact` (with `AIArtifact` alias), `MemoryItemWithRelations`.
+  - Schemas & Constants (`src/domain/schemas/index.ts`): `MEMORY_KINDS`, `MEMORY_STATUSES`, `MEMORY_REVIEW_STATUSES`, `MEMORY_IMPORTANCES`, `MEMORY_SOURCE_TYPES`, `MEMORY_RELATION_TYPES`, `AI_ARTIFACT_TYPES`, `AI_ARTIFACT_STATUSES`, `AI_CITATION_ENTITY_TYPES`, `isoTimestampSchema`, `resourceUrlSchema`, `createJsonObjectStringSchema`, `memoryMetadataJsonSchema`, `memoryTagsSchema`, `memoryTagsJsonSchema`, `memorySourceSchema`, `memorySourceRecordSchema`, `memoryCaptureSchema`, `memoryDraftSchema`, `memoryUpdateSchema`, `memoryItemRecordSchema`, `memoryRelationSchema`, `memoryRelationRecordSchema`, `aiCitationSchema`, `aiCitationsJsonSchema`, `aiArtifactSchema`, `aiArtifactRecordSchema`.
+- **Tests Added (`src/testing/__tests__/schemas.test.ts`):**
+  - 10 new Work Memory test blocks (`83` total tests across `14` suites) covering valid/invalid `MemorySource` records, all 6 `MemoryItem` kinds, all 4 statuses + kind-status consistency, all 3 `review_status` values + `draft`-vs-`approved` bypass prevention, optional relation references + XOR/self-loop rules, UUID/ISO-8601/YYYY-MM-DD validation, URL scheme allowlist, `AIArtifact` types/statuses/citations, and field length boundaries.
+- **Verification Results:**
+  - `npm run typecheck` (`tsc --noEmit`): **PASS** (`0` errors)
+  - `npm run lint` (`eslint .`): **PASS** (`0` errors, `0` warnings)
+  - `npm test -- --runInBand`: **PASS** (`14/14` suites, `83/83` tests, `34.314 s`)
+- **Resolved/Documented Specification Ambiguities:**
+  1. **`SyncEntityType` deferred merge:** `src/domain/services/syncPolicy.ts` types `SYNC_ENTITY_ORDER` as `Record<SyncEntityType, number>`. Extending `SyncEntityType` directly in `MOR-001` would require modifying `syncPolicy.ts` and `syncEngine.ts` prematurely; therefore `WorkMemorySyncEntityType` is exported separately in `MOR-001` and will be unioned into `SyncEntityType` in `MOR-005`.
+  2. **`resolved_at` when `status === 'archived'`:** `memoryItemRecordSchema` requires `resolved_at` non-null for `'resolved'`/`'completed'`, requires `null` for `'active'`, and allows either `null` or a valid ISO timestamp for `'archived'` so resolved blockers or completed next steps retain their historical `resolved_at` if archived later.
+  3. **`file://` URI whitespace:** `resourceUrlSchema` allows spaces within `file://` local document path segments (while disallowing leading spaces or whitespace in `http://`, `https://`, and `doc://` URIs) and restricts schemes strictly to `http://`, `https://`, `file://`, and `doc://`.
+
+---
+
 ## Global Phase 1 Invariants
 
 1. **No duplicate sources of truth:** `activities` + `time_sessions` own work logs & durations; `memory_items` owns structured memories; `memory_sources` owns raw provenance/dedup; `ai_artifacts` owns optional AI summaries/answers.
