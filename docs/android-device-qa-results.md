@@ -30,8 +30,8 @@ Record each physical Android test device and runtime build used before updating 
 
 | Session ID | Tester | Date (YYYY-MM-DD) | Device Model & Manufacturer | Android OS Version | Environment (`Expo Go` / `EAS Dev Build`) | Build / App Version & Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `SESS-01` | _TBD_ | _TBD_ | `realme 5i` (realme) — 4GB RAM | Android 10 | `Expo Go` | Initial physical device QA session; outcomes pending confirmation |
-| `SESS-02` | _TBD_ | _TBD_ | _TBD_ | _TBD_ | `EAS Development Build` | Full native verification pass (`expo-dev-client` / `com.morrow.app.dev`) |
+| `SESS-01` | User (Manual QA) | 2026-12-05 | `realme 5i` (realme) — 4GB RAM | Android 10 | `Expo Go` | Expo Go pass completed (`13/18 PASS`, `5/18 BLOCKED` pending EAS Dev Build) |
+| `SESS-02` | _TBD_ | _TBD_ | _TBD_ | Android 10 + Android 13+ | `EAS Development Build` | Planned next-phase verification (`com.morrow.app.dev`) for `5` native-dependent cases |
 
 > [!NOTE]
 > **Android 10 + Expo Go Limitation (`QA-NOTIF-01`)**
@@ -43,50 +43,50 @@ Record each physical Android test device and runtime build used before updating 
 
 ## 3. QA Execution Tracking Matrix (All 18 Test Cases)
 
-All 18 test cases from [`docs/android-device-qa.md`](./android-device-qa.md) are preserved below in exact ID order and defaulted to **`NOT RUN`**.
+All 18 test cases from [`docs/android-device-qa.md`](./android-device-qa.md) are preserved below in exact ID order.
 
 ### Phase A — Authentication & Two-Account Isolation (`QA-AUTH-*`)
 
 | Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `QA-AUTH-01` | Dev Signup & Onboarding | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
-| `QA-AUTH-02` | Invalid Creds & Duplicate | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
-| `QA-AUTH-03` | Persistence & Logout | Dev Build *(recommended; cold launcher kill)* | `NOT RUN` | — | — | — | — | — | — |
-| `QA-AUTH-04` | Two-Account Isolation | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
-| `QA-AUTH-05` | Legacy Unverified Account *(if applicable)* | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-AUTH-01` | Dev Signup & Onboarding | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
+| `QA-AUTH-02` | Invalid Creds & Duplicate | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
+| `QA-AUTH-03` | Persistence & Logout | Dev Build *(recommended; cold launcher kill)* | `BLOCKED` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | Blocked in Expo Go-only pass; standalone launcher kill persistence requires EAS Dev Build (`com.morrow.app.dev`) | — | — |
+| `QA-AUTH-04` | Two-Account Isolation | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
+| `QA-AUTH-05` | Legacy Unverified Account *(if applicable)* | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass *(conditional case)* | User-confirmed (none attached) | — |
 
 ### Phase B — Core Product Workflows (`QA-CORE-*`)
 
 | Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `QA-CORE-01` | Project CRUD / Archive / Delete | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
-| `QA-CORE-02` | Quick Note & Manual Overlap | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
-| `QA-CORE-03` | Activity Edit & Undo Delete | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
-| `QA-CORE-04` | Journal, Calendar & Search | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
-| `QA-CORE-05` | Reflection & Reports Editor | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-CORE-01` | Project CRUD / Archive / Delete | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
+| `QA-CORE-02` | Quick Note & Manual Overlap | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
+| `QA-CORE-03` | Activity Edit & Undo Delete | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
+| `QA-CORE-04` | Journal, Calendar & Search | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
+| `QA-CORE-05` | Reflection & Reports Editor | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
 
 ### Phase C — Timer Lifecycle (`QA-TIMER-*`)
 
 | Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `QA-TIMER-01` | Timer Background & Force-Stop | **EAS Dev Build** | `NOT RUN` | — | — | — | — | — | — |
-| `QA-TIMER-02` | Duplicate Timer & Discard | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-TIMER-01` | Timer Background & Force-Stop | **EAS Dev Build** | `BLOCKED` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | Blocked in Expo Go: force-stopping kills shared Expo Go host container; requires EAS Dev Build (`com.morrow.app.dev`) | — | — |
+| `QA-TIMER-02` | Duplicate Timer & Discard | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
 
 ### Phase D — Offline Persistence & Supabase Sync (`QA-SYNC-*`)
 
 | Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `QA-SYNC-01` | Offline Capture & Reconnect | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
-| `QA-SYNC-02` | Sync Conflict Resolution | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-SYNC-01` | Offline Capture & Reconnect | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
+| `QA-SYNC-02` | Sync Conflict Resolution | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
 
 ### Phase E — Android UX, Back Navigation, Notifications & Privacy (`QA-UI-*`, `QA-NAV-*`, `QA-NOTIF-*`, `QA-PRIV-*`)
 
 | Test ID | Feature | Required Environment | Status | Date | Device | Env Used (`Expo Go` / `Dev Build`) | Observations | Evidence Ref | Bug ID(s) |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `QA-UI-01` | Keyboard, Theme & Layouts | **EAS Dev Build** *(edge-to-edge native window)* | `NOT RUN` | — | — | — | — | — | — |
-| `QA-NAV-01` | Android Hardware Back | **EAS Dev Build** *(standalone launcher exit)* | `NOT RUN` | — | — | — | — | — | — |
-| `QA-NOTIF-01` | Notification Permissions | **EAS Dev Build** + **Android 13+** *(no `POST_NOTIFICATIONS` runtime prompt on Android 10)* | `NOT RUN` | — | — | — | — | — | — |
-| `QA-PRIV-01` | JSON Export & Account Delete | Expo Go / Dev Build | `NOT RUN` | — | — | — | — | — | — |
+| `QA-UI-01` | Keyboard, Theme & Layouts | **EAS Dev Build** *(edge-to-edge native window)* | `BLOCKED` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | Blocked in Expo Go: edge-to-edge native window, status/nav bar insets, and `windowSoftInputMode` require EAS Dev Build | — | — |
+| `QA-NAV-01` | Android Hardware Back | **EAS Dev Build** *(standalone launcher exit)* | `BLOCKED` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | Blocked in Expo Go: standalone launcher exit behavior on Back press requires EAS Dev Build | — | — |
+| `QA-NOTIF-01` | Notification Permissions | **EAS Dev Build** + **Android 13+** *(no `POST_NOTIFICATIONS` runtime prompt on Android 10)* | `BLOCKED` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | Blocked by Expo Go shared container & Android 10 limitation (lacks runtime `POST_NOTIFICATIONS` prompt introduced in Android 13) | — | — |
+| `QA-PRIV-01` | JSON Export & Account Delete | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
 
 ---
 
@@ -132,17 +132,17 @@ Whenever a test case fails or reveals an unexpected UX/data defect:
 | Metric | Count | Percentage |
 | :--- | :---: | :---: |
 | **Total Test Cases** | **18** | **100%** |
-| **`PASS`** | 0 | 0% |
+| **`PASS`** | 13 | 72.2% |
 | **`FAIL`** | 0 | 0% |
-| **`BLOCKED`** | 0 | 0% |
-| **`NOT RUN`** | 18 | 100% |
+| **`BLOCKED`** | 5 | 27.8% |
+| **`NOT RUN`** | 0 | 0% |
 
 ### Release Gate Checklist
 
-- [ ] **Expo Go Functional Pass Complete (`realme 5i` / Android 10):** All Expo Go-compatible cases executed (`QA-AUTH-01`, `QA-AUTH-02`, `QA-AUTH-04`, `QA-CORE-01`..`05`, `QA-TIMER-02`, `QA-SYNC-01`..`02`, `QA-PRIV-01`, and `QA-AUTH-05` if applicable) with 0 open `P0`/`P1` bugs.
-- [ ] **EAS Development Build Pass Complete:** All native-dependent cases executed (`QA-AUTH-03`, `QA-TIMER-01`, `QA-UI-01`, `QA-NAV-01`, `QA-NOTIF-01`) with `PASS` status (note: `QA-NOTIF-01` OS `Don't allow` prompt requires an **Android 13+** device/emulator, as Android 10 lacks runtime `POST_NOTIFICATIONS`).
-- [ ] **Zero Open `P0` / `P1` Defects:** Every `FAIL` resolved and verified via re-test on physical hardware.
-- [ ] **RLS & Account Deletion Verified on Device:** `QA-AUTH-04` and `QA-PRIV-01` confirmed against live Supabase project.
+- [x] **Expo Go Functional Pass Complete (`realme 5i` / Android 10):** All 13 Expo Go-compatible cases passed (`QA-AUTH-01`, `QA-AUTH-02`, `QA-AUTH-04`, `QA-AUTH-05`, `QA-CORE-01`..`05`, `QA-TIMER-02`, `QA-SYNC-01`..`02`, `QA-PRIV-01`) with 0 open `P0`/`P1` bugs reported.
+- [ ] **EAS Development Build Pass Complete:** 5 `BLOCKED` native-dependent cases (`QA-AUTH-03`, `QA-TIMER-01`, `QA-UI-01`, `QA-NAV-01`, `QA-NOTIF-01`) still require execution on an **EAS Development Build** (`com.morrow.app.dev`), plus an **Android 13+** device/emulator for `QA-NOTIF-01` runtime `POST_NOTIFICATIONS` prompt testing.
+- [x] **Zero Open `P0` / `P1` Defects (Expo Go Scope):** 0 defects reported during Expo Go pass (re-verify after EAS Development Build pass).
+- [x] **RLS & Account Deletion Verified on Device:** `QA-AUTH-04` and `QA-PRIV-01` confirmed `PASS` on `realme 5i` (Expo Go).
 
-**Current Release Decision:** `HOLD — Pending Physical Android QA Execution`  
-**Automated Baseline Note:** Code-level checks (`typecheck`, `lint`, `Jest`, `expo-doctor`) are prerequisites only and do **not** satisfy physical device sign-off.
+**Current Release Decision:** `CONDITIONAL HOLD — Expo Go Pass Complete (13/18 PASS); Pending EAS Development Build Verification (5/18 BLOCKED)`  
+**Automated Baseline Note:** Code-level checks (`typecheck`, `lint`, `Jest`, `expo-doctor`) and Expo Go functional tests do **not** replace standalone/EAS Development Build native verification.
