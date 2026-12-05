@@ -583,6 +583,19 @@ export const activityRepository = {
           payload: { ...s, deleted_at: now, version: s.version + 1, updated_at: now },
         });
       }
+
+      // ADR-002: Soft-deleting an Activity preserves linked Memory Items,
+      // detaching activity_id while keeping valid project_id intact.
+      // Outbox sync for detached memory_items will be wired in MOR-004/MOR-005
+      // once SyncEntityType includes 'memory_items'.
+      await db.runAsync(
+        `UPDATE memory_items
+         SET activity_id = NULL, version = version + 1, updated_at = ?
+         WHERE activity_id = ? AND user_id = ? AND deleted_at IS NULL;`,
+        now,
+        activityId,
+        userId
+      );
     });
   },
 

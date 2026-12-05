@@ -16,17 +16,20 @@
 
 ---
 
-## 2. Exact Probe Evidence (`node:sqlite`)
+## 2. Exact Probe & Automated Test Evidence (`node:sqlite`)
 
-Executed directly against Node `v26.8.1` (`SQLite 3.53.4`):
+Executed directly against Node `v26.8.1` (`SQLite 3.53.4`) and verified in automated Jest integration suite [`src/testing/__tests__/sqlite-work-memory-migrations.test.ts`](../../src/testing/__tests__/sqlite-work-memory-migrations.test.ts):
 
 1. **DDL & Tokenizer:**
-   `CREATE VIRTUAL TABLE memory_items_fts USING fts5(item_id UNINDEXED, user_id UNINDEXED, title, body, tags_text, tokenize='unicode61');` → **Succeeded**.
-2. **DML & `MATCH` + `bm25()`:**
-   - `INSERT`, `UPDATE`, `DELETE` on FTS5 virtual table → **Succeeded**.
-   - Prefix query `WHERE items_fts MATCH 'Postgres*' AND user_id = 'u1'` with `bm25(items_fts)` → **Succeeded** (`[{"item_id":"1","user_id":"u1","score":-9.447852760736198e-7}]`).
-3. **Sync Triggers (`AFTER INSERT` / `AFTER UPDATE` / `AFTER DELETE`):**
-   - Verified `WHEN NEW.deleted_at IS NULL AND NEW.review_status = 'approved'` on `AFTER INSERT`: inserting a `draft` row excluded it from `memory_items_fts`; approving it (`UPDATE ... SET review_status = 'approved'`) inserted it via `AFTER UPDATE`; soft-deleting (`UPDATE ... SET deleted_at = ...`) removed it via `AFTER UPDATE`. → **All 3 trigger states verified passing**.
+   `CREATE VIRTUAL TABLE IF NOT EXISTS memory_items_fts USING fts5(item_id UNINDEXED, user_id UNINDEXED, title, body, tags_text, tokenize='unicode61');` → **Succeeded** (`probeFts5Support` & `initializeOptionalFts5` in [`src/infrastructure/sqlite/fts5.ts`](../../src/infrastructure/sqlite/fts5.ts)).
+2. **DML, Backfill & `MATCH` + `bm25()`:**
+   - Verified pre-v5 approved `memory_items` backfill, `INSERT`, `UPDATE` (including `draft` → `approved` promotion), `DELETE`, and soft-delete (`deleted_at` set) removal from `memory_items_fts`.
+   - Verified `draft`, `rejected`, and cross-user rows are strictly excluded from search results.
+   - Verified `sanitizeFts5Query` prevents `fts5: syntax error` on operator-heavy / malformed input (`--- *** "" : ()`, `OR AND NOT "unclosed : -*`, `Postgres: RLS!`).
+3. **Graceful `LIKE` Fallback Verification (Jest Simulated Missing FTS5):**
+   - Simulated `no such module: fts5` during migration v5 (`runMigrations`): migration v5 recorded cleanly in `schema_migrations` without error, `isFts5Available(db)` cached `false` without retrying DDL, and `searchApprovedMemoryItems` fell back to user-scoped `LOWER(...) LIKE` search cleanly.
+4. **Native Android / iOS Device Verification Status:**
+   - Physical Android and iOS runtime execution of FTS5 remains **unverified** on this workstation (no Android SDK/emulator installed); only build-flag inspection and Jest `node:sqlite` runtime tests have been executed.
 
 ---
 

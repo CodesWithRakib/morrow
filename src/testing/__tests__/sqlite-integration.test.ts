@@ -298,13 +298,15 @@ describe('SQLite Persistence & Offline Outbox Integration', () => {
       activityDate: '2026-12-04',
     });
 
-    // Now run full migrations (upgrades v2 -> v3)
+    // Now run full migrations (upgrades v2 -> latest)
     await runMigrations(v2Exec);
 
     const appliedVersions = await v2Exec.getAllAsync<{ version: number }>(
       `SELECT version FROM schema_migrations ORDER BY version ASC;`
     );
-    expect(appliedVersions.map((r) => r.version)).toEqual([1, 2, 3]);
+    expect(appliedVersions.map((r) => r.version)).toEqual(
+      SQLITE_MIGRATIONS.map((m) => m.version)
+    );
 
     const indexes = await v2Exec.getAllAsync<{ name: string }>(
       `SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%';`

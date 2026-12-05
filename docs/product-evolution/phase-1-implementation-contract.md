@@ -9,7 +9,7 @@ Phase 1 delivers the **Work Memory data foundation, SQLite & Supabase schemas, r
 | Ticket | Title | Status | Last Verified |
 |---|---|---|---|
 | `MOR-001` | Domain Entities & Zod Validation Schemas | **Completed** | `2026-12-05` (`typecheck`, `lint`, `14/14` Jest suites / `83/83` tests) |
-| `MOR-002` | SQLite Migrations v4 & v5 (Additive Tables + Guarded FTS5) | Not Started | — |
+| `MOR-002` | SQLite Migrations v4 & v5 (Additive Tables + Guarded FTS5) | **Completed** | `2026-12-05` (`typecheck`, `lint`, `15/15` Jest suites / `91/91` tests, `expo-doctor` `20/20`) |
 | `MOR-003` | Supabase Migrations (`0003` & `0004`) + RLS + `delete_own_account()` | Not Started | — |
 | `MOR-004` | `memoryRepository`, `aiArtifactRepository`, Detach-on-Delete & Export v2 | Not Started | — |
 | `MOR-005` | Sync Engine & Sync Policy Hardening + Work Memory Sync | Not Started | — |
@@ -35,6 +35,40 @@ Phase 1 delivers the **Work Memory data foundation, SQLite & Supabase schemas, r
   1. **`SyncEntityType` deferred merge:** `src/domain/services/syncPolicy.ts` types `SYNC_ENTITY_ORDER` as `Record<SyncEntityType, number>`. Extending `SyncEntityType` directly in `MOR-001` would require modifying `syncPolicy.ts` and `syncEngine.ts` prematurely; therefore `WorkMemorySyncEntityType` is exported separately in `MOR-001` and will be unioned into `SyncEntityType` in `MOR-005`.
   2. **`resolved_at` when `status === 'archived'`:** `memoryItemRecordSchema` requires `resolved_at` non-null for `'resolved'`/`'completed'`, requires `null` for `'active'`, and allows either `null` or a valid ISO timestamp for `'archived'` so resolved blockers or completed next steps retain their historical `resolved_at` if archived later.
   3. **`file://` URI whitespace:** `resourceUrlSchema` allows spaces within `file://` local document path segments (while disallowing leading spaces or whitespace in `http://`, `https://`, and `doc://` URIs) and restricts schemes strictly to `http://`, `https://`, `file://`, and `doc://`.
+
+### `MOR-002` Completion Record
+- **Status:** Completed (`2026-12-05`)
+- **Exact Files Changed:**
+  - `src/infrastructure/sqlite/migrations.ts` (added `v4: work_memory_schema`, `v5: work_memory_search_fts`)
+  - `src/infrastructure/sqlite/database.ts` (support optional `migration.apply(db)` inside transactional `runMigrations`)
+  - `src/infrastructure/sqlite/fts5.ts` *(new — FTS5 probe, per-connection `WeakMap` cache, `sanitizeFts5Query`, `searchApprovedMemoryItems` with `LIKE` fallback)*
+  - `src/infrastructure/sqlite/repositories/activityRepository.ts` (ADR-002: detach `activity_id = NULL` on soft-delete while preserving `memory_items` and `project_id`; outbox mutation for detached `memory_items` deferred to `MOR-004`/`MOR-005`)
+  - `src/infrastructure/auth/authSession.ts` (ordered local cleanup of `ai_artifacts`, `memory_relations`, `memory_items`, `memory_sources` in `deleteAccount`)
+  - `src/testing/__tests__/sqlite-integration.test.ts` (updated v2 upgrade assertion to `SQLITE_MIGRATIONS.map((m) => m.version)`)
+  - `src/testing/__tests__/sqlite-work-memory-migrations.test.ts` *(new — 8 comprehensive migration/FK/ADR-002/FTS5 tests)*
+  - `docs/product-evolution/fts5-compatibility-report.md`
+  - `docs/product-evolution/phase-1-implementation-contract.md`
+- **Migration v4 Schema Details (`work_memory_schema`):**
+  - Created 4 additive tables: `memory_sources`, `memory_items`, `memory_relations`, `ai_artifacts` with `TEXT` JSON columns, ISO-8601 UTC timestamps, `CHECK` constraints (kind/status/resolved_at consistency, XOR relation target, no self-loops, bounded lengths), and FKs (`ON DELETE SET NULL` for `memory_items` optional parents and `ai_artifacts.project_id`; `ON DELETE CASCADE` for `memory_relations`).
+  - Added indexes: `idx_memory_sources_user_dedup` (unique partial), `idx_memory_sources_user_hash`, `idx_memory_sources_user_updated`, `idx_memory_items_user_active_date`, `idx_memory_items_user_project_kind`, `idx_memory_items_user_activity`, `idx_memory_items_user_drafts`, `idx_memory_items_user_updated`, `idx_memory_relations_unique_mem` (unique partial), `idx_memory_relations_unique_act` (unique partial), `idx_memory_relations_to_mem`, `idx_memory_relations_user_updated`, `idx_ai_artifacts_user_project`, `idx_ai_artifacts_user_updated`.
+  - Added cross-user ownership triggers (`trg_memory_sources_owner_*`, `trg_memory_items_owner_*`, `trg_memory_relations_owner_*`, `trg_ai_artifacts_owner_*`) rejecting cross-user FK references (`CROSS_USER_REFERENCE`).
+- **Migration v5 FTS5 & Fallback Details (`work_memory_search_fts`):**
+  - `probeFts5Support(db)` tests `CREATE VIRTUAL TABLE IF NOT EXISTS temp._morrow_fts5_probe USING fts5(x)` inside a `SAVEPOINT` so a failed probe never aborts the migration transaction.
+  - When supported, `initializeOptionalFts5(db)` creates `memory_items_fts` (`unicode61`), attaches `AFTER INSERT` / `AFTER UPDATE` / `AFTER DELETE` triggers indexing strictly `deleted_at IS NULL AND review_status = 'approved'`, backfills existing approved rows, and caches `true` in `WeakMap<DbExecutor, boolean>`.
+  - When unsupported or if initialization fails, rolls back only the `SAVEPOINT`, caches `false` (never silently marking FTS5 enabled and never retrying failed DDL on subsequent searches), and completes migration v5 cleanly so `searchApprovedMemoryItems` routes to user-scoped indexed `LOWER(...) LIKE` fallback.
+  - `sanitizeFts5Query()` extracts Unicode alphanumeric tokens into `"token"*` prefix terms, bypassing/falling back safely on empty or operator-only input without throwing `fts5: syntax error`.
+- **Failed Migration Recovery Strategy:**
+  - Every migration runs atomically inside `db.withTransactionAsync(...)` serialized via `createTransactionQueue()`. If v4 fails mid-way (e.g., disk error), `ROLLBACK` cleans all partial v4 tables/indexes/triggers and leaves `schema_migrations` at v3, allowing automatic clean retry on the next `getDatabase()` launch with zero user data corruption.
+- **Account Deletion & Activity Soft-Delete Implications:**
+  - `activityRepository.softDelete` detaches `activity_id = NULL` and bumps `version` / `updated_at` on linked `memory_items` without deleting them or clearing `project_id`. Outbox emission for detached `memory_items` will be wired in `MOR-004`/`MOR-005` once `SyncEntityType` includes `'memory_items'`.
+  - `authService.deleteAccount` deletes `ai_artifacts`, `memory_relations`, `memory_items`, `memory_sources` before `reminders`, `saved_reports`, `daily_notes`, `time_sessions`, `activities`, `projects`, and `profiles`.
+- **Verification Results:**
+  - `npm run typecheck`: **PASS** (`0` errors)
+  - `npm run lint`: **PASS** (`0` errors, `0` warnings)
+  - `npm test -- --runInBand`: **PASS** (`15/15` suites, `91/91` tests, `28.785 s`)
+  - `npx expo-doctor`: **PASS** (`20/20` checks passed)
+- **Remaining Device-Level Verification:**
+  - Physical Android and iOS runtime verification of `expo-sqlite` FTS5 (`memory_items_fts` creation, triggers, and `MATCH`) remains pending EAS build / device execution (only Jest `node:sqlite` runtime execution and native build flags were verified on this host).
 
 ---
 

@@ -44,6 +44,9 @@ export async function runMigrations(db: DbExecutor): Promise<void> {
       for (const stmt of migration.statements) {
         await db.execAsync(stmt);
       }
+      if (migration.apply) {
+        await migration.apply(db);
+      }
       await db.runAsync(
         `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?);`,
         migration.version,
