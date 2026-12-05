@@ -1,0 +1,382 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { AlertTriangle } from 'lucide-react-native';
+import React, { useMemo, useState } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FilterChip, PrimaryButton } from '@/design-system/components/Buttons';
+import { TextArea, TextField } from '@/design-system/components/Inputs';
+import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
+import { EditorialTitle } from '@/design-system/components/Typography';
+import { useTheme } from '@/design-system/theme/ThemeProvider';
+import { resolveProjectColor } from '@/design-system/tokens/colors';
+import { RADII, SPACING } from '@/design-system/tokens/spacing';
+import { TYPOGRAPHY } from '@/design-system/tokens/typography';
+import { manualActivitySchema } from '@/domain/schemas';
+import { findOverlappingSessions } from '@/domain/services/intervals';
+import { useAuth } from '@/features/shared/useAuthAndSync';
+import { useUiStore } from '@/features/shared/uiStore';
+import { activityRepository } from '@/infrastructure/sqlite/repositories/activityRepository';
+import { projectRepository } from '@/infrastructure/sqlite/repositories/projectRepository';
+import { combineLocalDateAndTimeToIso, formatTimeOfDay, toLocalDateString } from '@/shared/utils/dates';
+
+export default function ManualTimeEntryScreen() {
+  const { prefillTitle, prefillProjectId, prefillDate } = useLocalSearchParams<{
+    prefillTitle?: string;
+    prefillProjectId?: string;
+    prefillDate?: string;
+  }>();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { colors, isDark } = useTheme();
+  const { user, triggerSync } = useAuth();
+  const showToast = useUiStore((s) => s.showToast);
+
+  const [submitting, setSubmitting] = useState(false);
+
+  const form = useForm({
+    resolver: zodResolver(manualActivitySchema),
+    defaultValues: {
+      title: prefillTitle ?? '',
+      projectId: prefillProjectId || null,
+      activityDate:
+        prefillDate && /^\d{4}-\d{2}-\d{2}$/.test(prefillDate)
+          ? prefillDate
+          : toLocalDateString(),
+      entryMode: 'duration' as const,
+      durationMinutes: 45,
+      startTime: '09:00',
+      endTime: '09:45',
+      description: '',
+      status: 'completed' as const,
+      allowOverlap: false,
+    },
+  });
+
+  const watchedDate = useWatch({ control: form.control, name: 'activityDate' });
+  const watchedMode = useWatch({ control: form.control, name: 'entryMode' });
+  const watchedStart = useWatch({ control: form.control, name: 'startTime' });
+  const watchedEnd = useWatch({ control: form.control, name: 'endTime' });
+  const watchedDuration = useWatch({ control: form.control, name: 'durationMinutes' });
+  const allowOverlap = useWatch({ control: form.control, name: 'allowOverlap' });
+
+  const projectsQuery = useQuery({
+    queryKey: ['projects', user?.id, 'active'],
+    enabled: Boolean(user?.id),
+    queryFn: () => projectRepository.listWithStats(user!.id, 'active'),
+  });
+
+  const dateSessionsQuery = useQuery({
+    queryKey: ['sessions', user?.id, watchedDate],
+    enabled: Boolean(user?.id) && /^\d{4}-\d{2}-\d{2}$/.test(watchedDate),
+    queryFn: () => activityRepository.listSessionsForDate(user!.id, watchedDate),
+  });
+
+  const overlapConflicts = useMemo(() => {
+    if (watchedMode !== 'time_range' || !watchedStart || !watchedEnd || watchedEnd <= watchedStart) {
+      return [];
+    }
+    const startIso = combineLocalDateAndTimeToIso(watchedDate, watchedStart);
+    const endIso = combineLocalDateAndTimeToIso(watchedDate, watchedEnd);
+    return findOverlappingSessions(startIso, endIso, dateSessionsQuery.data ?? []);
+  }, [watchedMode, watchedDate, watchedStart, watchedEnd, dateSessionsQuery.data]);
+
+  const handleSave = form.handleSubmit(async (values) => {
+    if (!user) return;
+    if (overlapConflicts.length > 0 && !values.allowOverlap) {
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      let startedAt: string | null = null;
+      let endedAt: string | null = null;
+      let durationSeconds = (values.durationMinutes ?? 0) * 60;
+
+      if (values.entryMode === 'time_range' && values.startTime && values.endTime) {
+        startedAt = combineLocalDateAndTimeToIso(values.activityDate, values.startTime);
+        endedAt = combineLocalDateAndTimeToIso(values.activityDate, values.endTime);
+        durationSeconds = Math.max(
+          60,
+          Math.round((Date.parse(endedAt) - Date.parse(startedAt)) / 1000)
+        );
+      }
+
+      await activityRepository.createManualEntry(user.id, {
+        title: values.title,
+        projectId: values.projectId ?? null,
+        activityDate: values.activityDate,
+        description: values.description,
+        status: values.status,
+        startedAt,
+        endedAt,
+        durationSeconds,
+      });
+
+      queryClient.invalidateQueries({ queryKey: ['activities'] });
+      queryClient.invalidateQueries({ queryKey: ['today'] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
+      triggerSync();
+      showToast({ message: 'Manual entry saved.', tone: 'success' });
+      router.back();
+    } finally {
+      setSubmitting(false);
+    }
+  });
+
+  return (
+    <ScreenContainer keyboardAware>
+      <ScreenHeader title="Manual Time Entry" />
+
+      <View style={styles.content}>
+        <EditorialTitle
+          title="Log work session"
+          subtitle="Record accurate duration or exact timestamps—including past dates."
+        />
+
+        <Controller
+          control={form.control}
+          name="title"
+          render={({ field, fieldState }) => (
+            <TextField
+              label="Activity title"
+              placeholder="e.g., Client architecture call & notes"
+              value={field.value}
+              onChangeText={field.onChange}
+              error={fieldState.error?.message}
+            />
+          )}
+        />
+
+        <Controller
+          control={form.control}
+          name="projectId"
+          render={({ field }) => (
+            <View style={{ gap: SPACING.xs }}>
+              <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>Project (optional)</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowGap}>
+                <FilterChip
+                  label="No project"
+                  selected={!field.value}
+                  onPress={() => field.onChange(null)}
+                />
+                {(projectsQuery.data ?? []).map((p) => (
+                  <FilterChip
+                    key={p.id}
+                    label={p.name}
+                    selected={field.value === p.id}
+                    dotColor={resolveProjectColor(p.color, isDark)}
+                    onPress={() => field.onChange(p.id)}
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          )}
+        />
+
+        <Controller
+          control={form.control}
+          name="activityDate"
+          render={({ field, fieldState }) => (
+            <TextField
+              label="Date (YYYY-MM-DD)"
+              placeholder="2026-12-05"
+              value={field.value}
+              onChangeText={field.onChange}
+              error={fieldState.error?.message}
+            />
+          )}
+        />
+
+        <Controller
+          control={form.control}
+          name="entryMode"
+          render={({ field }) => (
+            <View style={{ gap: SPACING.xs }}>
+              <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>Time input method</Text>
+              <View style={styles.rowGap}>
+                <FilterChip
+                  label="Duration (mins)"
+                  selected={field.value === 'duration'}
+                  onPress={() => field.onChange('duration')}
+                />
+                <FilterChip
+                  label="Start & End time"
+                  selected={field.value === 'time_range'}
+                  onPress={() => field.onChange('time_range')}
+                />
+              </View>
+            </View>
+          )}
+        />
+
+        {watchedMode === 'duration' ? (
+          <View style={{ gap: SPACING.sm }}>
+            <Controller
+              control={form.control}
+              name="durationMinutes"
+              render={({ field, fieldState }) => (
+                <TextField
+                  label="Duration (minutes)"
+                  keyboardType="number-pad"
+                  value={field.value ? String(field.value) : ''}
+                  onChangeText={(t) => {
+                    const n = Number.parseInt(t, 10);
+                    field.onChange(Number.isFinite(n) ? n : 0);
+                  }}
+                  error={fieldState.error?.message}
+                />
+              )}
+            />
+            <View style={styles.rowGap}>
+              {[15, 30, 60, 90, 120].map((m) => (
+                <FilterChip
+                  key={m}
+                  label={m >= 60 ? `${m / 60}h` : `${m}m`}
+                  selected={watchedDuration === m}
+                  onPress={() => form.setValue('durationMinutes', m)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : (
+          <View style={styles.timeRangeRow}>
+            <View style={{ flex: 1 }}>
+              <Controller
+                control={form.control}
+                name="startTime"
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label="Start (24h HH:MM)"
+                    placeholder="09:00"
+                    value={field.value ?? ''}
+                    onChangeText={field.onChange}
+                    error={fieldState.error?.message}
+                  />
+                )}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Controller
+                control={form.control}
+                name="endTime"
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label="End (24h HH:MM)"
+                    placeholder="10:30"
+                    value={field.value ?? ''}
+                    onChangeText={field.onChange}
+                    error={fieldState.error?.message}
+                  />
+                )}
+              />
+            </View>
+          </View>
+        )}
+
+        {overlapConflicts.length > 0 ? (
+          <View
+            style={[
+              styles.conflictCard,
+              { backgroundColor: colors.surface, borderColor: colors.warning },
+            ]}
+          >
+            <View style={styles.conflictHeader}>
+              <AlertTriangle size={18} color={colors.warning} />
+              <Text style={[TYPOGRAPHY.body, { color: colors.foreground, fontWeight: '600', flex: 1 }]}>
+                Overlaps {overlapConflicts.length} existing session
+                {overlapConflicts.length > 1 ? 's' : ''}
+              </Text>
+            </View>
+            <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>
+              Existing window: {formatTimeOfDay(overlapConflicts[0]!.startedAt)} –{' '}
+              {formatTimeOfDay(overlapConflicts[0]!.endedAt)}. Totals automatically merge overlaps, or adjust your times above.
+            </Text>
+            <Pressable
+              onPress={() => form.setValue('allowOverlap', !allowOverlap)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: allowOverlap }}
+              style={styles.overrideBtn}
+            >
+              <Text style={[TYPOGRAPHY.label, { color: colors.primaryOlive, fontWeight: '700' }]}>
+                {allowOverlap ? '✓ Intentional overlap confirmed' : 'Tap to confirm intentional overlap'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        <Controller
+          control={form.control}
+          name="status"
+          render={({ field }) => (
+            <View style={styles.rowGap}>
+              <FilterChip
+                label="Completed"
+                selected={field.value === 'completed'}
+                onPress={() => field.onChange('completed')}
+              />
+              <FilterChip
+                label="In progress"
+                selected={field.value === 'in_progress'}
+                onPress={() => field.onChange('in_progress')}
+              />
+            </View>
+          )}
+        />
+
+        <Controller
+          control={form.control}
+          name="description"
+          render={({ field, fieldState }) => (
+            <TextArea
+              label="Description (optional)"
+              placeholder="Notes on outcomes or decisions..."
+              value={field.value}
+              onChangeText={field.onChange}
+              error={fieldState.error?.message}
+            />
+          )}
+        />
+
+        <PrimaryButton
+          label="Save work entry"
+          loading={submitting}
+          disabled={overlapConflicts.length > 0 && !allowOverlap}
+          onPress={handleSave}
+        />
+      </View>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    gap: SPACING.base,
+  },
+  rowGap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  timeRangeRow: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+  },
+  conflictCard: {
+    borderRadius: RADII.surface,
+    borderWidth: 1,
+    padding: SPACING.base,
+    gap: SPACING.xs,
+  },
+  conflictHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  overrideBtn: {
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+});

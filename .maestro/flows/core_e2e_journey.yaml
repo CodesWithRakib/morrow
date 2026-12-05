@@ -1,0 +1,36 @@
+appId: com.morrow.app.dev
+---
+# End-to-End Core Journey (Online & Offline)
+- launchApp
+- assertVisible: "Your work, remembered."
+- tapOn: "Get Started"
+- assertVisible: "How do you work?"
+- tapOn: "Continue"
+- assertVisible: "Create your ledger"
+- tapOn:
+    id: "Continue on this device"
+- assertVisible: "Start with a project"
+- inputText:
+    text: "Client Portal"
+- tapOn: "Create Project"
+- assertVisible: "Today’s Timeline"
+- tapOn: "Capture a work moment"
+- assertVisible: "Capture a moment."
+- inputText: "Implemented offline sync queue"
+- tapOn: "Save moment"
+- assertVisible: "Implemented offline sync queue"
+- tapOn: "Capture a work moment"
+- tapOn: "Start Timer"
+- inputText: "Debug auth refresh"
+- tapOn: "Start timer"
+- assertVisible: "Active Timer"
+- tapOn: "Pause"
+- tapOn: "Resume"
+- tapOn: "Stop & Save"
+- tapOn: "Journal"
+- assertVisible: "Implemented offline sync queue"
+- tapOn: "Reports"
+- tapOn: "Daily Report"
+- assertVisible: "Edit & Share Report"
+- tapOn: "Edit & Share Report"
+- tapOn: "Copy"

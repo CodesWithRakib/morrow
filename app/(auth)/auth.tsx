@@ -1,0 +1,519 @@
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useRouter } from 'expo-router';
+import { Check, Eye, EyeOff } from 'lucide-react-native';
+import React, { useState } from 'react';
+import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { IconButton, PrimaryButton, SecondaryButton } from '@/design-system/components/Buttons';
+import { ErrorState } from '@/design-system/components/Feedback';
+import { TextField } from '@/design-system/components/Inputs';
+import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
+import { EditorialTitle } from '@/design-system/components/Typography';
+import { BrandMark } from '@/design-system/illustrations/BrandMark';
+import { useTheme } from '@/design-system/theme/ThemeProvider';
+import { RADII, SPACING, TOUCH_TARGET } from '@/design-system/tokens/spacing';
+import { TYPOGRAPHY } from '@/design-system/tokens/typography';
+import {
+  loginSchema,
+  signupSchema,
+  type LoginFormValues,
+  type SignupFormValues,
+} from '@/domain/schemas';
+import { useAuth } from '@/features/shared/useAuthAndSync';
+import { useUiStore } from '@/features/shared/uiStore';
+import { authService } from '@/infrastructure/auth/authSession';
+import { profileRepository } from '@/infrastructure/sqlite/repositories/profileRepository';
+import { reminderRepository } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
+
+export default function AuthScreen() {
+  const router = useRouter();
+  const { colors } = useTheme();
+  const { refreshSession } = useAuth();
+  const onboardingDraft = useUiStore((s) => s.onboardingDraft);
+  const showToast = useUiStore((s) => s.showToast);
+
+  const [mode, setMode] = useState<'signin' | 'signup'>('signup');
+  const [showPassword, setShowPassword] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const cloudConfigured = authService.isCloudConfigured();
+  const googleConfigured = Boolean(process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim());
+
+  const loginForm = useForm<LoginFormValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: '', password: '' },
+  });
+
+  const signupForm = useForm<SignupFormValues>({
+    resolver: zodResolver(signupSchema),
+    defaultValues: {
+      displayName: '',
+      email: '',
+      password: '',
+      confirmPassword: '',
+      acceptTerms: false,
+    },
+  });
+
+  const applyOnboardingPrefs = async (userId: string) => {
+    await profileRepository.updateProfile(userId, {
+      work_type: onboardingDraft.workType,
+      working_style: onboardingDraft.workingStyle,
+      daily_target_minutes: onboardingDraft.dailyTargetMinutes,
+    });
+    if (onboardingDraft.dailyReminderEnabled) {
+      await reminderRepository.upsert(userId, 'daily_log', { enabled: true });
+    }
+  };
+
+  const handleLogin = loginForm.handleSubmit(async (values) => {
+    setServerError(null);
+    setVerificationNotice(null);
+    setSubmitting(true);
+    try {
+      await authService.signInWithEmail(values);
+      await refreshSession();
+      showToast({ message: 'Welcome back to Morrow.', tone: 'success' });
+      router.replace('/');
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : 'Unable to sign in.');
+    } finally {
+      setSubmitting(false);
+    }
+  });
+
+  const handleSignup = signupForm.handleSubmit(async (values) => {
+    setServerError(null);
+    setVerificationNotice(null);
+    setSubmitting(true);
+    try {
+      const res = await authService.signUpWithEmail({
+        displayName: values.displayName,
+        email: values.email,
+        password: values.password,
+      });
+
+      if (res.needsEmailVerification) {
+        setVerificationNotice(
+          'Account created. Check your inbox to verify your email, then sign in.'
+        );
+        setMode('signin');
+        return;
+      }
+
+      if (res.user) {
+        await applyOnboardingPrefs(res.user.id);
+        await refreshSession();
+        router.replace('/(onboarding)/first-project');
+      }
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : 'Unable to create account.');
+    } finally {
+      setSubmitting(false);
+    }
+  });
+
+  const handleLocalWorkspace = async () => {
+    setServerError(null);
+    setSubmitting(true);
+    try {
+      const localUser = await authService.startLocalWorkspace('My Workspace');
+      await applyOnboardingPrefs(localUser.id);
+      await refreshSession();
+      router.replace('/(onboarding)/first-project');
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : 'Unable to open local workspace.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const pwdValue = useWatch({ control: signupForm.control, name: 'password' });
+
+  return (
+    <ScreenContainer keyboardAware>
+      <ScreenHeader
+        rightSlot={<BrandMark size={28} />}
+      />
+
+      <View style={styles.content}>
+        <EditorialTitle
+          title={mode === 'signup' ? 'Create your ledger' : 'Welcome back'}
+          subtitle={
+            mode === 'signup'
+              ? 'Keep your personal work memory synced and private.'
+              : 'Sign in to continue tracking and reviewing your work.'
+          }
+        />
+
+        {/* Mode Switcher */}
+        <View style={[styles.segmented, { backgroundColor: colors.secondarySurface }]}>
+          <Pressable
+            onPress={() => {
+              setServerError(null);
+              setMode('signup');
+            }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: mode === 'signup' }}
+            style={[
+              styles.segTab,
+              mode === 'signup' && { backgroundColor: colors.surface },
+            ]}
+          >
+            <Text
+              style={[
+                TYPOGRAPHY.body,
+                {
+                  color: mode === 'signup' ? colors.foreground : colors.muted,
+                  fontWeight: '600',
+                },
+              ]}
+            >
+              Create Account
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setServerError(null);
+              setMode('signin');
+            }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: mode === 'signin' }}
+            style={[
+              styles.segTab,
+              mode === 'signin' && { backgroundColor: colors.surface },
+            ]}
+          >
+            <Text
+              style={[
+                TYPOGRAPHY.body,
+                {
+                  color: mode === 'signin' ? colors.foreground : colors.muted,
+                  fontWeight: '600',
+                },
+              ]}
+            >
+              Sign In
+            </Text>
+          </Pressable>
+        </View>
+
+        {verificationNotice ? (
+          <View
+            style={[
+              styles.noticeBox,
+              { backgroundColor: colors.surface, borderColor: colors.success },
+            ]}
+          >
+            <Text style={[TYPOGRAPHY.body, { color: colors.foreground }]}>
+              {verificationNotice}
+            </Text>
+          </View>
+        ) : null}
+
+        {serverError ? <ErrorState title="Authentication issue" message={serverError} /> : null}
+
+        {mode === 'signup' ? (
+          <View style={styles.form}>
+            <Controller
+              control={signupForm.control}
+              name="displayName"
+              render={({ field, fieldState }) => (
+                <TextField
+                  label="Full name"
+                  placeholder="Arif Rahman"
+                  value={field.value}
+                  onChangeText={field.onChange}
+                  error={fieldState.error?.message}
+                  autoCapitalize="words"
+                />
+              )}
+            />
+            <Controller
+              control={signupForm.control}
+              name="email"
+              render={({ field, fieldState }) => (
+                <TextField
+                  label="Email"
+                  placeholder="you@domain.com"
+                  value={field.value}
+                  onChangeText={field.onChange}
+                  error={fieldState.error?.message}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              )}
+            />
+            <Controller
+              control={signupForm.control}
+              name="password"
+              render={({ field, fieldState }) => (
+                <TextField
+                  label="Password"
+                  placeholder="At least 8 characters"
+                  value={field.value}
+                  onChangeText={field.onChange}
+                  error={fieldState.error?.message}
+                  secureTextEntry={!showPassword}
+                  rightElement={
+                    <IconButton
+                      accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                      icon={
+                        showPassword ? (
+                          <EyeOff size={18} color={colors.muted} />
+                        ) : (
+                          <Eye size={18} color={colors.muted} />
+                        )
+                      }
+                      onPress={() => setShowPassword((v) => !v)}
+                    />
+                  }
+                />
+              )}
+            />
+
+            {/* Inline Password Requirements */}
+            <View style={styles.pwdHints}>
+              <Text
+                style={[
+                  TYPOGRAPHY.micro,
+                  { color: pwdValue.length >= 8 ? colors.success : colors.muted },
+                ]}
+              >
+                • 8+ characters
+              </Text>
+              <Text
+                style={[
+                  TYPOGRAPHY.micro,
+                  { color: /[A-Za-z]/.test(pwdValue) ? colors.success : colors.muted },
+                ]}
+              >
+                • Letter
+              </Text>
+              <Text
+                style={[
+                  TYPOGRAPHY.micro,
+                  { color: /\d/.test(pwdValue) ? colors.success : colors.muted },
+                ]}
+              >
+                • Number
+              </Text>
+            </View>
+
+            <Controller
+              control={signupForm.control}
+              name="confirmPassword"
+              render={({ field, fieldState }) => (
+                <TextField
+                  label="Confirm password"
+                  placeholder="Repeat password"
+                  value={field.value}
+                  onChangeText={field.onChange}
+                  error={fieldState.error?.message}
+                  secureTextEntry={!showPassword}
+                />
+              )}
+            />
+
+            <Controller
+              control={signupForm.control}
+              name="acceptTerms"
+              render={({ field, fieldState }) => (
+                <View style={{ gap: 4 }}>
+                  <Pressable
+                    onPress={() => field.onChange(!field.value)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: field.value }}
+                    style={styles.termsRow}
+                  >
+                    <View
+                      style={[
+                        styles.checkbox,
+                        {
+                          borderColor: field.value ? colors.primaryOlive : colors.border,
+                          backgroundColor: field.value ? colors.primaryOlive : colors.surface,
+                        },
+                      ]}
+                    >
+                      {field.value ? (
+                        <Check size={14} color={colors.primaryOliveForeground} />
+                      ) : null}
+                    </View>
+                    <Text style={[TYPOGRAPHY.label, { color: colors.muted, flex: 1 }]}>
+                      I agree to Morrow’s local-first data terms and privacy commitments.
+                    </Text>
+                  </Pressable>
+                  {fieldState.error?.message ? (
+                    <Text style={[TYPOGRAPHY.label, { color: colors.danger }]}>
+                      {fieldState.error.message}
+                    </Text>
+                  ) : null}
+                </View>
+              )}
+            />
+
+            <PrimaryButton
+              label="Create account"
+              loading={submitting}
+              onPress={handleSignup}
+            />
+          </View>
+        ) : (
+          <View style={styles.form}>
+            <Controller
+              control={loginForm.control}
+              name="email"
+              render={({ field, fieldState }) => (
+                <TextField
+                  label="Email"
+                  placeholder="you@domain.com"
+                  value={field.value}
+                  onChangeText={field.onChange}
+                  error={fieldState.error?.message}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                />
+              )}
+            />
+            <Controller
+              control={loginForm.control}
+              name="password"
+              render={({ field, fieldState }) => (
+                <TextField
+                  label="Password"
+                  placeholder="Your password"
+                  value={field.value}
+                  onChangeText={field.onChange}
+                  error={fieldState.error?.message}
+                  secureTextEntry={!showPassword}
+                  rightElement={
+                    <IconButton
+                      accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                      icon={
+                        showPassword ? (
+                          <EyeOff size={18} color={colors.muted} />
+                        ) : (
+                          <Eye size={18} color={colors.muted} />
+                        )
+                      }
+                      onPress={() => setShowPassword((v) => !v)}
+                    />
+                  }
+                />
+              )}
+            />
+
+            <Pressable
+              onPress={() => router.push('/(auth)/forgot-password')}
+              accessibilityRole="button"
+              style={styles.forgotLink}
+            >
+              <Text style={[TYPOGRAPHY.label, { color: colors.primaryOlive, fontWeight: '600' }]}>
+                Forgot password?
+              </Text>
+            </Pressable>
+
+            <PrimaryButton
+              label="Sign in"
+              loading={submitting}
+              onPress={handleLogin}
+            />
+          </View>
+        )}
+
+        {googleConfigured ? (
+          <SecondaryButton
+            label="Continue with Google"
+            onPress={() =>
+              showToast({
+                message: 'Opening Google authentication...',
+                tone: 'default',
+              })
+            }
+          />
+        ) : null}
+
+        {!cloudConfigured ? (
+          <View
+            style={[
+              styles.localBox,
+              { backgroundColor: colors.secondarySurface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[TYPOGRAPHY.label, { color: colors.foreground, fontWeight: '600' }]}>
+              Offline / Local-First Mode Available
+            </Text>
+            <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>
+              Supabase cloud keys are not set in `.env.local`. You can still use Morrow immediately with full local SQLite storage on this device.
+            </Text>
+            <SecondaryButton
+              label="Continue on this device"
+              onPress={handleLocalWorkspace}
+              loading={submitting}
+            />
+          </View>
+        ) : null}
+      </View>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    gap: SPACING.lg,
+    paddingTop: SPACING.sm,
+  },
+  segmented: {
+    flexDirection: 'row',
+    padding: 4,
+    borderRadius: RADII.pill,
+    gap: 4,
+  },
+  segTab: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: RADII.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  form: {
+    gap: SPACING.base,
+  },
+  pwdHints: {
+    flexDirection: 'row',
+    gap: SPACING.md,
+    marginTop: -SPACING.xs,
+  },
+  termsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    minHeight: TOUCH_TARGET.minHeight,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  forgotLink: {
+    alignSelf: 'flex-end',
+    minHeight: 36,
+    justifyContent: 'center',
+  },
+  noticeBox: {
+    borderWidth: 1,
+    borderRadius: RADII.input,
+    padding: SPACING.base,
+  },
+  localBox: {
+    borderWidth: 1,
+    borderRadius: RADII.surface,
+    padding: SPACING.base,
+    gap: SPACING.sm,
+  },
+});

@@ -1,0 +1,47 @@
+# Expo / React Native
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Dependencies
+node_modules/
+
+# Native build folders (managed via Expo Prebuild / EAS)
+/android
+/ios
+
+# Environment files
+.env
+.env.local
+.env.development.local
+.env.staging.local
+.env.production.local
+
+# Logs & caches
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+
+# Testing & coverage
+coverage/
+.maestro/reports/
+
+# IDE
+.vscode/settings.json
+.idea/
+
+# Local SQLite / temporary artifacts
+*.db
+*.sqlite
+tmp/
