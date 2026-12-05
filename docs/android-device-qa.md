@@ -7,7 +7,7 @@
 - Staging / Preview: `com.morrow.app.staging` (scheme `morrow-staging`, `eas build --platform android --profile staging`)
 - Production: `com.morrow.app` (scheme `morrow`, `eas build --platform android --profile production`)
 
-> **Important Honesty Note:** No physical Android device or emulator tests have been executed yet on the build workstation. All test cases below start as **`[ ] Pending`** and must be executed and recorded on real Android hardware before MVP release.
+> **QA Tracking Ledger Note:** Execution statuses and physical-device observations (`SESS-01` Expo Go and `SESS-02` EAS Development Build on `realme 5i` Android 10) are tracked exclusively in [`docs/android-device-qa-results.md`](./android-device-qa-results.md). Master definitions below remain clean templates for repeatable test passes across Android 10 and Android 13+ hardware.
 
 ---
 
@@ -273,10 +273,10 @@ Because Morrow uses native Android modules (`expo-sqlite`, `expo-secure-store`, 
 **Part A — Android 10 (API 29, e.g., `realme 5i`) Checks:**
 - *Note:* Android 10 grants notification permission at install time and has no OS runtime `POST_NOTIFICATIONS` `Don't allow` dialog.
 - **Steps:**
-  1. Open **Profile & Settings → Notifications** → verify **Delivery & Status** clearly explains notifications appear in the Android notification tray, displays live device timezone (e.g. `Asia/Dhaka (UTC+06:00)`), and shows schedule/permission status.
-  2. Toggle **Daily work reminder** ON/OFF rapidly and back ON → verify smooth immediate toggle response with **zero `ON → OFF → ON` flicker**.
-  3. Switch **Time format** (`12-hour (AM/PM)` vs `24-hour`) → tap **Choose time...** on Daily Work Reminder and custom Start/End on Quiet Hours to verify native Android TimePicker respects the selected clock format (`12h`/`24h`); force-close and reopen Morrow to confirm time format selection persists cleanly while timestamps remain intact.
-  4. Tap **Send test notification** → confirm toast appears when Morrow is open AND notification lands in Android's notification tray/shade.
+  1. Open **Profile & Settings → Time display format** (`12-hour (AM/PM)` vs `24-hour`), then open **Notifications** → verify **Delivery & Status** explains notifications appear in the Android notification tray, displays live device timezone (e.g. `Asia/Dhaka (UTC+06:00)`), and shows schedule/permission status.
+  2. Toggle **Daily work reminder** and **Pending work** switches ON/OFF rapidly and back ON → verify smooth immediate toggle response with **zero `ON → OFF → ON` flicker** and persistence across app restarts.
+  3. Tap **Choose time...** on Daily Work Reminder and custom Start/End on Quiet Hours → verify Android TimePicker respects the selected clock format (`12h`/`24h`), replaces old schedule on edit, cancels when disabled, and persists across app restarts without changing stored timestamps.
+  4. Tap **Send test notification** → verify foreground notification toast appears when Morrow is open AND notification lands in Android's notification tray; confirm real scheduled notification delivers on time, has correct content, opens Morrow on tap, never duplicates, and does not fire if cancelled.
   5. Open Android **System Settings → Apps → Morrow (Dev) → Notifications**, turn OFF notifications manually, return to Morrow → verify banner `"Notifications are turned off"` shows immediately, **Send test notification** reports blocked permission clearly, then re-enable Notifications, confirm banner clears, and verify Quiet Hours skip scheduled alerts (`22:00 – 08:00`).
 
 **Part B — Android 13+ (API 33+) Runtime Permission Checks:**
