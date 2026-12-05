@@ -261,4 +261,85 @@ describe('Sync Engine Outbox & Conflict Integration', () => {
     expect(syncedRes.pulledCount).toBe(1);
     expect(syncedRes.changedEntities).toContain('projects');
   });
+
+  test('never deletes a coalesced newer outbox mutation while an older upsert is in flight', async () => {
+    const act = await activityRepository.createQuickNote(userId, {
+      title: 'Version 1',
+      activityDate: '2026-12-05',
+    });
+    // Flush profile first so only activity upsert hits mockUpsert
+    await syncEngine.syncNow(userId);
+    expect(await searchAndSyncRepository.getOutboxCount(userId)).toBe(0);
+
+    await activityRepository.updateActivity(userId, act.id, 1, {
+      title: 'Version 2',
+      projectId: null,
+      activityDate: '2026-12-05',
+      status: 'completed',
+      description: '',
+    });
+
+    let resolveInFlight!: (v: { error: null }) => void;
+    const pushedTitles: string[] = [];
+    let firstCall = true;
+    mockUpsert.mockImplementation((payload: { title?: string }) => {
+      if (payload.title) pushedTitles.push(payload.title);
+      if (firstCall) {
+        firstCall = false;
+        return new Promise((res) => {
+          resolveInFlight = res;
+        });
+      }
+      return Promise.resolve({ error: null });
+    });
+
+    const syncPromise = syncEngine.syncNow(userId);
+
+    // Wait microtask turn until syncEngine is awaiting mockUpsert for 'Version 2'
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Concurrent local edit coalesces the pending row to 'Version 3' with a fresh idempotency_key
+    await activityRepository.updateActivity(userId, act.id, 2, {
+      title: 'Version 3',
+      projectId: null,
+      activityDate: '2026-12-05',
+      status: 'completed',
+      description: '',
+    });
+
+    resolveInFlight({ error: null });
+    const firstSyncRes = await syncPromise;
+
+    // 'Version 3' must still remain queued because its idempotency_key changed
+    expect(firstSyncRes.pendingCount).toBe(1);
+    expect(await searchAndSyncRepository.getOutboxCount(userId)).toBe(1);
+
+    const secondSyncRes = await syncEngine.syncNow(userId);
+    expect(secondSyncRes.pendingCount).toBe(0);
+    expect(pushedTitles).toEqual(['Version 2', 'Version 3']);
+  });
+
+  test('does not advance sync_metadata cursor when any remote pull table errors', async () => {
+    await syncEngine.syncNow(userId);
+
+    mockFrom.mockImplementation((table: string) => ({
+      upsert: mockUpsert,
+      select: () => ({
+        eq: () => ({
+          gt: () => ({
+            order: async () => {
+              if (table === 'activities') {
+                return { data: null, error: { message: 'Remote pull 500' } };
+              }
+              return { data: [], error: null };
+            },
+          }),
+        }),
+      }),
+    }));
+
+    const failedPull = await syncEngine.syncNow(userId);
+    expect(failedPull.status).toBe('error');
+    expect(failedPull.message).toContain('activities');
+  });
 });

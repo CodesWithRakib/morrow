@@ -72,19 +72,19 @@ Because Morrow uses native Android modules (`expo-sqlite`, `expo-secure-store`, 
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
 - **Bug Evidence to Collect:** Screenshots of each inline error state; verify no stack trace or raw token appears.
 
-#### `QA-AUTH-03` — Session Persistence Across App Restart & Logout
-- **Preconditions:** Signed in as `qa.userA` on **Today**.
+#### `QA-AUTH-03` — Cold Launch, Session Restoration & Logout
+- **Preconditions:** Signed in as `qa.userA` on **Today** in `com.morrow.app.dev`.
 - **Steps:**
-  1. Swipe Morrow away from Android Recents (process kill).
-  2. Re-launch Morrow from launcher icon.
-  3. Open **Profile & Settings** (profile icon top-right on Today) → tap **Sign out**.
-  4. Force-close and reopen Morrow.
+  1. Force-close / swipe Morrow away from Android Recents (cold process kill).
+  2. Cold-launch Morrow (`Morrow (Dev)`) from the Android launcher icon.
+  3. Open **Profile & Settings** (profile icon top-right on Today) → tap **Sign out** (note: if pending outbox items exist, verify the unsynced changes confirmation dialog appears first).
+  4. Force-close and cold-launch Morrow again.
 - **Expected Result:**
-  - Step 2 opens directly onto **Today** as `qa.userA` (restored from `SecureStore`, skipping Welcome/Onboarding).
+  - Step 2 opens directly onto **Today** as `qa.userA` (session restored cleanly from `SecureStore`, skipping Welcome/Onboarding).
   - Step 3 routes to **Welcome**.
-  - Step 4 stays on **Welcome** (session not resurrected).
+  - Step 4 stays on **Welcome** (session is not resurrected).
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
-- **Bug Evidence to Collect:** Screen recording of kill → relaunch and sign out → relaunch.
+- **Bug Evidence to Collect:** Screen recording of cold kill → launcher relaunch and sign out → launcher relaunch.
 
 #### `QA-AUTH-04` — Two-Account Isolation (On-Device & Supabase RLS)
 - **Preconditions:** Signed in as `qa.userA` with Project `"Alpha Secret"`, Activity `"User A Task"`, Recent Search `"Alpha"`, and Capture Draft text typed but unsaved.
@@ -161,37 +161,41 @@ Because Morrow uses native Android modules (`expo-sqlite`, `expo-secure-store`, 
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
 - **Bug Evidence to Collect:** Screenshots of grouped Journal, Calendar month grid, and highlighted Search results.
 
-#### `QA-CORE-05` — Daily Reflection (Autosave) & Deterministic Reports + Editor
-- **Preconditions:** Activities logged today.
+#### `QA-CORE-05` — Daily Reflection (Autosave Continuity) & Deterministic Reports + Archive
+- **Preconditions:** Activities logged today; today's reflection is initially blank.
 - **Steps:**
-  1. From **Today**, tap **Daily Reflection** → type answers into `"What went well today?"` and `"What needs attention tomorrow?"` → wait ~1s until `"Saved offline & ready"` appears → navigate back → reopen Reflection to confirm persistence.
-  2. Open **Reports** tab → test `This week` / `Last week` / `Last 30 days` and project filters.
-  3. Open **Daily Report** and **Weekly Report** → verify totals match Today/Journal with zero double counting and honest `"No prior data"` / empty states where applicable.
-  4. Tap **Edit & Share Report** → edit report body → tap **Copy**, **Share**, and **Save Report**.
-  5. Reopen saved report from Search → verify edited content saved and **Reset to generated baseline** icon restores original deterministic text.
-- **Expected Result:** Reflection autosaves offline; Reports reflect real data only; Editor preserves baseline and opens Android share sheet cleanly.
+  1. From **Today**, tap **Daily Reflection** → continuously type `"First note sentence"` in `"What went well today?"` for ~2 seconds across the 500ms autosave window (verify keyboard stays open and no cursor/character drop occurs when the new note is first written).
+  2. Wait until `"Saved offline & ready"` appears, type one more word into `"What needs attention tomorrow?"`, and **immediately tap Back before 500ms** (testing unmount flush) → reopen Reflection to confirm all text persisted.
+  3. Open **Reports** tab → test `This week` / `Last week` / `Last 30 days` and project filters; confirm **Daily Report** shows `"Today"` shortcut and only real recorded work for that date.
+  4. Open **Daily Report** and **Weekly Report** → tap **Edit & Share Report** → edit report body → tap **Copy**, **Share**, and **Save Report**; press Back mid-edit first to verify dirty-edit confirm dialog if modified.
+  5. Confirm the saved report appears in **Reports → Saved Reports**, reopen it, and test **Reset to generated baseline** (with confirmation dialog).
+- **Expected Result:** Reflection autosaves offline without remount/focus loss and flushes pending edits on Back; Reports reflect real data only; Saved Reports archive lists saved reports; Editor preserves baseline and opens Android share sheet cleanly.
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
-- **Bug Evidence to Collect:** Screenshots of Daily/Weekly reports, Share sheet, and Report Editor reset action.
+- **Bug Evidence to Collect:** Screenshots of Daily/Weekly reports, Saved Reports list, Share sheet, and screen recording of continuous typing across initial Reflection save.
 
 ---
 
 ### C. Timer Engine Lifecycle (Background & Force-Stop Recovery)
 
-#### `QA-TIMER-01` — Start, Pause, Resume, Background & Force-Stop Recovery *(Requires EAS Dev Build)*
+#### `QA-TIMER-01` — Start, Pause, Resume, Screen Lock, Background, Force-Stop & `MiniTimerBar` *(Requires EAS Dev Build)*
 - **Preconditions:** Running `com.morrow.app.dev` on physical Android; no active timer.
 - **Steps:**
   1. Tap `+` → **Start Timer** → enter `"Android timer test"` → tap **Start timer**.
   2. Note exact wall-clock start time (e.g., `11:00:00`). Let run 2 minutes (`00:02:00`).
-  3. Tap **Pause** → wait 2 minutes of real wall-clock time → confirm display stays frozen at `00:02:00`.
-  4. Tap **Resume** → immediately press Android Home / lock screen for 3 minutes.
-  5. Unlock phone, reopen Morrow, and immediately **Force Stop** app (Android App Info → Force Stop, or swipe away + `adb shell am force-stop com.morrow.app.dev`).
-  6. Wait 1 minute, relaunch Morrow.
-  7. Open **Active Timer** → tap **Stop & Save**.
+  3. Navigate to **Today**, then switch to **Journal**, **Reports**, and **Projects** tabs:
+     - Verify **MiniTimerBar** renders neatly above `FloatingDock` on `Journal`, `Reports`, and `Projects` (and does NOT duplicate the full Active Timer card on `Today`).
+     - Tap the Pause icon inside `MiniTimerBar`, verify clock freezes, then tap Play to resume and tap the `MiniTimerBar` title to open `/timer`.
+  4. Tap **Pause** → wait 2 minutes of real wall-clock time → confirm display stays frozen at `00:02:00`.
+  5. Tap **Resume** → immediately press Android Home and **lock the phone screen** for 3 minutes.
+  6. Unlock phone, reopen Morrow (verify instant catch-up without 1s lag to real elapsed time), and immediately **Force Stop** app (Android App Info → Force Stop, or swipe away + `adb shell am force-stop com.morrow.app.dev`).
+  7. Wait 1 minute, relaunch Morrow.
+  8. Open **Active Timer** → tap **Stop & Save**.
 - **Expected Result:**
-  - Relaunch recovers `"Android timer test"` automatically on Today & Active Timer.
-  - Final saved duration equals active running intervals only (`~6m`, excluding the 2m paused interval), with zero JS-timer drift.
+  - `MiniTimerBar` stays visible and interactive across non-Today tabs without obscuring list items above the dock.
+  - Screen-lock / background recovery catches up accurately from persisted timestamps with zero JS-timer drift.
+  - Relaunch after Force Stop recovers `"Android timer test"` automatically on Today & Active Timer, saving active running intervals only (`~6m`, excluding the 2m paused interval).
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
-- **Bug Evidence to Collect:** Wall-clock timestamps vs. displayed `TimerDisplay` screenshots before/after lock and force-stop.
+- **Bug Evidence to Collect:** Wall-clock timestamps vs. displayed `TimerDisplay` screenshots before/after screen lock and force-stop, plus screenshot of `MiniTimerBar` on `Journal` tab.
 
 #### `QA-TIMER-02` — Duplicate Active Timer Prevention & Discard
 - **Preconditions:** `"Active Task A"` timer is currently running or paused.
@@ -207,17 +211,18 @@ Because Morrow uses native Android modules (`expo-sqlite`, `expo-secure-store`, 
 
 ### D. SQLite Persistence, Offline Capture & Reconnection Sync
 
-#### `QA-SYNC-01` — Offline Work Capture, App Restart & Reconnect Drain
-- **Preconditions:** Signed in as `qa.userA` online, initial sync complete (`Synced`).
+#### `QA-SYNC-01` — SQLite Migration v3, Offline Work Capture, App Restart & Reconnect Drain
+- **Preconditions:** Signed in as `qa.userA` online, initial sync complete (`Synced`); existing v2 data (or fresh install) upgraded cleanly to SQLite migration v3 (`WAL` mode + per-connection `PRAGMA foreign_keys = ON`).
 - **Steps:**
-  1. Enable **Airplane Mode** (Wi-Fi & Mobile Data OFF).
-  2. Create Project `"Offline Fieldwork"`, capture 2 Quick Notes, log 1 Manual Entry (`30m`), and edit Daily Reflection.
-  3. Verify `SyncIndicator` shows `Offline · N`.
-  4. Force-close Morrow and reopen while **still in Airplane Mode**.
-  5. Verify all offline records are visible in Today, Journal, Projects, and Daily Report.
-  6. Disable Airplane Mode (reconnect internet) → pull-to-refresh on Today (or wait for NetInfo trigger).
-  7. Inspect Supabase Dashboard tables (`projects`, `activities`, `time_sessions`, `daily_notes`) for `qa.userA`.
-- **Expected Result:** Zero data loss across offline restart; upon reconnect, outbox drains in dependency order (`projects` → `activities` → `time_sessions` → `daily_notes`) without duplicates; `SyncIndicator` returns to `Synced`.
+  1. Confirm all pre-existing projects, activities, and reflections load cleanly after app launch/upgrade (verifying migration v3 partial indexes did not disrupt existing SQLite data).
+  2. Enable **Airplane Mode** (Wi-Fi & Mobile Data OFF).
+  3. Create Project `"Offline Fieldwork"`, capture 2 Quick Notes, log 1 Manual Entry (`30m`), edit Daily Reflection multiple times within 3 seconds (verifying outbox coalescing cleanly queues latest edits), and soft-delete + Undo 1 activity.
+  4. Verify `SyncIndicator` shows `Offline · N`.
+  5. Force-close Morrow and reopen while **still in Airplane Mode**.
+  6. Verify all offline records are visible in Today, Journal, Projects, and Daily Report.
+  7. Disable Airplane Mode (reconnect internet) → pull-to-refresh on Today (or wait for NetInfo trigger).
+  8. Inspect Supabase Dashboard tables (`projects`, `activities`, `time_sessions`, `daily_notes`) for `qa.userA`.
+- **Expected Result:** Existing records survive v3 migration cleanly; zero data loss across offline restart; upon reconnect, coalesced outbox drains in dependency order (`projects` → `activities` → `time_sessions` → `daily_notes`) without duplicates; `SyncIndicator` returns to `Synced`.
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
 - **Bug Evidence to Collect:** Screenshot of `Offline · N` pill, post-restart Today screen, and Supabase table rows showing single clean UUID records.
 
@@ -236,42 +241,52 @@ Because Morrow uses native Android modules (`expo-sqlite`, `expo-secure-store`, 
 
 ### E. Android Experience (Keyboard, Layouts, Back Button, Theme, Notifications, Export & Deletion)
 
-#### `QA-UI-01` — Keyboard Behavior, Safe Areas & Appearance Switching
-- **Preconditions:** Test on narrow (`360dp` if available) and standard/large (`393dp`–`432dp`) Android displays.
+#### `QA-UI-01` — Keyboard, Scrollable `BottomSheet`, Safe Areas & Appearance Switching
+- **Preconditions:** Running `com.morrow.app.dev` on physical Android (including compact displays such as `360dp` / `realme 5i`).
 - **Steps:**
-  1. Open **Settings → Appearance** → switch `Light` → `Dark` → `System default`; verify live preview & full app contrast.
-  2. Open **CaptureSheet**, **Manual Time Entry**, **Edit Activity**, **Daily Reflection**, and **Report Editor**; tap lowest text inputs to raise the Android soft keyboard.
-  3. Scroll and tap bottom submit buttons while keyboard is visible.
-- **Expected Result:** No text overlaps, no clipped labels under system status/gesture bars, and bottom action buttons remain reachable with keyboard open.
+  1. Open **Settings → Appearance** → switch `Light` → `Dark` → `System default`; verify live preview & full app contrast (status bar icons adapt properly).
+  2. Open **CaptureSheet** (`+`), tap inside `"What did you work on?"` to raise the Android soft keyboard, scroll inside the sheet, and verify `"Save moment"` / `"Start timer"` remains reachable and clickable.
+  3. Repeat keyboard visibility checks on **Manual Time Entry**, **Edit Activity**, **Daily Reflection**, and **Report Editor**; test scrolling **Today**, **Journal**, **Projects**, and **Reports** to verify bottom items clear both `MiniTimerBar` and `FloatingDock` above Android gesture/navigation insets.
+- **Expected Result:** No text overlaps, no clipped labels under system status/gesture/navigation bars, `BottomSheet` scrolls smoothly with keyboard open, and bottom action buttons remain reachable.
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
-- **Bug Evidence to Collect:** Screenshots of Dark mode Today + Reports + CaptureSheet with keyboard open.
+- **Bug Evidence to Collect:** Screenshots of Dark mode Today + `CaptureSheet` with keyboard open + bottom of scrollable list above dock.
 
 #### `QA-NAV-01` — Android Hardware Back Button Matrix
 - **Steps:**
   1. Open `CaptureSheet` on Today → press Android hardware Back.
-  2. Navigate to `Journal` tab → press Android Back.
-  3. Open `Edit Activity`, modify title → press Android Back.
+  2. Navigate to `Journal` tab (or `Reports` / `Projects`) → press Android Back.
+  3. Open `Edit Activity`, `New/Edit Project`, or `Report Editor`, modify a field → press Android Back.
   4. On `Today` tab with nothing open → press Android Back.
 - **Expected Result:**
   1. Closes `CaptureSheet` without leaving Today.
-  2. Returns from `Journal` to `Today`.
+  2. Returns from child tabs to `Today`.
   3. Intercepts Back with `"Discard unsaved changes?"` dialog.
-  4. Exits app cleanly to Android launcher.
+  4. Exits app cleanly to Android launcher (no broken loop).
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
 - **Bug Evidence to Collect:** Short screen recording of all 4 Back button interactions.
 
-#### `QA-NOTIF-01` — Contextual Notification Permissions & Quiet Hours *(Requires EAS Dev Build)*
+#### `QA-NOTIF-01` — Notification Permissions & Quiet Hours *(Requires EAS Dev Build; Split by Android OS)*
+
+**Part A — Android 10 (API 29, e.g., `realme 5i`) Checks:**
+- *Note:* Android 10 grants notification permission at install time and has no OS runtime `POST_NOTIFICATIONS` `Don't allow` dialog.
+- **Steps:**
+  1. Open **Profile & Settings → Notifications** → toggle **Daily work reminder** ON (`18:00`) and verify toggle enables directly without errors.
+  2. Open Android **System Settings → Apps → Morrow (Dev) → Notifications**, turn OFF notifications manually, then return to Morrow (via Android Recents / app resume).
+  3. Verify `AppState` resume detection immediately shows `"Notifications are turned off"` banner with **Open system settings** button.
+  4. Re-enable Notifications in Android System Settings, return to Morrow (verify banner clears), set reminder time `22:30` and enable **Quiet hours** (`22:00 – 08:00`).
+
+**Part B — Android 13+ (API 33+) Runtime Permission Checks:**
 - **Preconditions:** Fresh install of `com.morrow.app.dev` on Android 13+.
 - **Steps:**
   1. Open **Profile & Settings → Notifications** (verify OS prompt does NOT fire on screen open).
-  2. Toggle **Daily work reminder** ON → tap **Don't allow** on Android OS prompt.
-  3. Toggle **Daily work reminder** ON again.
-  4. Tap **Open system settings** → enable Notifications for Morrow → return and toggle ON `18:00` reminder + toggle **Quiet hours** (`22:00 – 08:00`).
+  2. Toggle **Daily work reminder** ON → tap **Don't allow** on Android OS `POST_NOTIFICATIONS` prompt.
+  3. Toggle **Daily work reminder** ON again (verify Morrow never spams OS prompt; guides user to **Open system settings**).
+  4. Tap **Open system settings** → enable Notifications → return to Morrow and verify banner clears cleanly, then schedule `18:00` reminder + toggle **Quiet hours** (`22:00 – 08:00`).
 - **Expected Result:**
-  - Step 2–3: After denial, Morrow never spams the OS permission dialog again; displays `"Notifications are turned off"` banner with **Open system settings** button.
-  - Step 4: Schedules daily reminder cleanly without duplicate notifications; reminders falling inside quiet hours are skipped.
-- **Pass/Fail:** `[ ] Pass  [ ] Fail`
-- **Bug Evidence to Collect:** Screenshots of denied banner, Android App Notification settings, and enabled schedule state.
+  - Android 10: System-settings disablement is reflected immediately on app return; daily reminders & quiet hours (`22:00 – 08:00`) work cleanly without duplicates.
+  - Android 13+: OS prompt triggers contextually only once; after denial, displays `"Notifications are turned off"` with **Open system settings**; reminders inside quiet hours are skipped.
+- **Pass/Fail:** `[ ] Pass (Android 10)  [ ] Pass (Android 13+)  [ ] Fail`
+- **Bug Evidence to Collect:** Screenshots of denied banner after Android Settings return, Android App Notification settings, and enabled schedule state (noting device Android version).
 
 #### `QA-PRIV-01` — JSON Data Export & Full Account Deletion
 - **Preconditions:** Signed in as disposable test user `qa.delete@example.com` with at least 1 project, 1 activity, and 1 reflection.

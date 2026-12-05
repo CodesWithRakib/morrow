@@ -144,7 +144,11 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
           .upsert(pgPayload, { onConflict: 'id' });
 
         if (!error) {
-          await db.runAsync(`DELETE FROM sync_outbox WHERE id = ?;`, item.id);
+          await db.runAsync(
+            `DELETE FROM sync_outbox WHERE id = ? AND idempotency_key = ?;`,
+            item.id,
+            item.idempotency_key
+          );
           pushedCount += 1;
         } else {
           const nextAttempts = item.attempts + 1;
@@ -152,12 +156,15 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
           const delaySec = calculateBackoffSeconds(nextAttempts, 0.1);
           const nextRetryIso = new Date(Date.now() + delaySec * 1000).toISOString();
           await db.runAsync(
-            `UPDATE sync_outbox SET attempts = ?, next_retry_at = ?, status = ?, last_error = ? WHERE id = ?;`,
+            `UPDATE sync_outbox
+             SET attempts = ?, next_retry_at = ?, status = ?, last_error = ?
+             WHERE id = ? AND idempotency_key = ?;`,
             nextAttempts,
             nextRetryIso,
             isDead ? 'dead_letter' : 'pending',
             error.message,
-            item.id
+            item.id,
+            item.idempotency_key
           );
           // Abort remaining outbox items immediately when connectivity drops mid-sync
           // so child records are not marked failed or burned through retry attempts.
@@ -208,7 +215,10 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
           .gt('updated_at', cursor)
           .order('updated_at', { ascending: true });
 
-        if (!error && rows && rows.length > 0) {
+        if (error) {
+          throw new Error(`Incremental pull failed for ${table}: ${error.message}`);
+        }
+        if (rows && rows.length > 0) {
           pulledByTable.push({ table, rows: rows as Record<string, unknown>[] });
         }
       }

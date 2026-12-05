@@ -31,7 +31,13 @@ Record each physical Android test device and runtime build used before updating 
 | Session ID | Tester | Date (YYYY-MM-DD) | Device Model & Manufacturer | Android OS Version | Environment (`Expo Go` / `EAS Dev Build`) | Build / App Version & Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `SESS-01` | User (Manual QA) | 2026-12-05 | `realme 5i` (realme) — 4GB RAM | Android 10 | `Expo Go` | Expo Go pass completed (`13/18 PASS`, `5/18 BLOCKED` pending EAS Dev Build) |
-| `SESS-02` | _TBD_ | _TBD_ | _TBD_ | Android 10 + Android 13+ | `EAS Development Build` | Planned next-phase verification (`com.morrow.app.dev`) for `5` native-dependent cases |
+| `SESS-02` | User (Manual QA) | 2026-12-05 _(in progress)_ | `realme 5i` (realme) — 4GB RAM (+ Android 13+ TBD) | Android 10 (+ Android 13+ TBD) | `EAS Development Build` | Built & installed `com.morrow.app.dev` from `codeswithrakibs-team/morrow` (`a137af03-f32a-4d7e-9dfb-84fae96d2141`, commit `9a32a68`). App launch & auth session restoration after close/reopen confirmed; full native pass pending via Metro JS reload. |
+
+> [!NOTE]
+> **Build Reconciliation: Existing Dev Build vs. Post-Build Code Changes**
+> - **Verified Existing Build (`commit 9a32a68`):** EAS project `codeswithrakibs-team/morrow` (`a137af03-f32a-4d7e-9dfb-84fae96d2141`) linked, cloud `development` env vars verified, `eas project:info` succeeded, Development APK (`com.morrow.app.dev`) installed on **realme 5i (Android 10)**, launch & close/reopen session restoration observed.
+> - **Code Changes Made After That Build (JS/TS Only):** P0/P1/P2 optimizations, SQLite migration v3, `MiniTimerBar`, `ActiveTimerLiveClock`, `keepPreviousData` search smoothness, `syncEngine` idempotency-key race guard, and regression tests.
+> - **New Build Requirement:** **Not required for `SESS-02` Dev-Client QA** — zero changes to `package.json`, `app.config.ts`, or `eas.json` occurred after `9a32a68`. Launch `npm run start:dev-client` to test all new JS/TS + SQLite v3 changes on the already-installed APK. A fresh EAS build is only needed for `staging`/`production` tracks or if native dependencies/plugins change later.
 
 > [!NOTE]
 > **Android 10 + Expo Go Limitation (`QA-NOTIF-01`)**
@@ -51,7 +57,7 @@ All 18 test cases from [`docs/android-device-qa.md`](./android-device-qa.md) are
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `QA-AUTH-01` | Dev Signup & Onboarding | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
 | `QA-AUTH-02` | Invalid Creds & Duplicate | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
-| `QA-AUTH-03` | Persistence & Logout | Dev Build *(recommended; cold launcher kill)* | `BLOCKED` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | Blocked in Expo Go-only pass; standalone launcher kill persistence requires EAS Dev Build (`com.morrow.app.dev`) | — | — |
+| `QA-AUTH-03` | Persistence & Logout | Dev Build *(recommended; cold launcher kill)* | `BLOCKED` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` / `EAS Dev Build` *(partial)* | User confirmed app launched and restored auth session after close/reopen on installed `com.morrow.app.dev` APK; pending full Sign-out + post-sign-out cold-kill non-resurrection (`Steps 3–4`) verification before marking PASS | User-confirmed launch & restore | — |
 | `QA-AUTH-04` | Two-Account Isolation | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass | User-confirmed (none attached) | — |
 | `QA-AUTH-05` | Legacy Unverified Account *(if applicable)* | Expo Go / Dev Build | `PASS` | 2026-12-05 | realme 5i (Android 10, 4GB) | `Expo Go` | User confirmed PASS in Expo Go pass *(conditional case)* | User-confirmed (none attached) | — |
 
@@ -140,12 +146,12 @@ Whenever a test case fails or reveals an unexpected UX/data defect:
 ### Release Gate Checklist
 
 - [x] **Expo Go Functional Pass Complete (`realme 5i` / Android 10):** All 13 Expo Go-compatible cases passed (`QA-AUTH-01`, `QA-AUTH-02`, `QA-AUTH-04`, `QA-AUTH-05`, `QA-CORE-01`..`05`, `QA-TIMER-02`, `QA-SYNC-01`..`02`, `QA-PRIV-01`) with 0 open `P0`/`P1` bugs reported.
-- [ ] **EAS Development Build Pass Complete:** 5 `BLOCKED` native-dependent cases (`QA-AUTH-03`, `QA-TIMER-01`, `QA-UI-01`, `QA-NAV-01`, `QA-NOTIF-01`) still require execution on an **EAS Development Build** (`com.morrow.app.dev`), plus an **Android 13+** device/emulator for `QA-NOTIF-01` runtime `POST_NOTIFICATIONS` prompt testing.
+- [ ] **EAS Development Build Pass Complete (`SESS-02`):** Development APK (`com.morrow.app.dev`) is built, installed on `realme 5i`, and passed initial launch + session restoration; remaining full `QA-AUTH-03` (sign-out non-resurrection), `QA-TIMER-01`, `QA-UI-01`, `QA-NAV-01`, and `QA-NOTIF-01` (Android 10 settings/quiet hours + Android 13+ runtime `POST_NOTIFICATIONS`) checks remain open.
 - [x] **Zero Open `P0` / `P1` Defects (Expo Go Scope):** 0 defects reported during Expo Go pass (re-verify after EAS Development Build pass).
 - [x] **RLS & Account Deletion Verified on Device:** `QA-AUTH-04` and `QA-PRIV-01` confirmed `PASS` on `realme 5i` (Expo Go).
 
-**Current Release Decision:** `CONDITIONAL HOLD — Expo Go Pass Complete (13/18 PASS); Pending EAS Development Build Verification (5/18 BLOCKED)`  
-**Automated Baseline Note:** Code-level checks (`typecheck`, `lint`, `Jest`, `expo-doctor`) and Expo Go functional tests do **not** replace standalone/EAS Development Build native verification.
+**Current Release Decision:** `CONDITIONAL HOLD — Expo Go Pass Complete (13/18 PASS); EAS Dev Build Installed & Restores Session; 5 Native Cases + Post-Build JS Regressions Pending SESS-02`  
+**Automated Baseline Note:** Code-level checks (`typecheck`, `lint`, `Jest`, `expo-doctor`) and Expo Go functional tests do **not** replace standalone/EAS Development Build verification.
 
 > [!NOTE]
 > **Post-Expo-Go Code Improvements Logged (2026-12-05 — Physical Re-Verification Required):**

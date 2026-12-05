@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { Plus, X } from 'lucide-react-native';
 import React, { useCallback, useState } from 'react';
@@ -42,6 +42,7 @@ export default function ProjectLibraryScreen() {
   const projectsQuery = useQuery({
     queryKey: ['projects', user?.id, statusFilter, debouncedSearch],
     enabled: Boolean(user?.id),
+    placeholderData: keepPreviousData,
     queryFn: () => projectRepository.listWithStats(user!.id, statusFilter, debouncedSearch),
   });
 

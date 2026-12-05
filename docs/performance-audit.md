@@ -62,11 +62,29 @@
   - Wraps remote row merges, conflict upserts, and `sync_metadata` updates inside a single `db.withTransactionAsync(...)` transaction.
   - Short-circuits outbox push immediately on transport failures (`Network request failed`, `Failed to fetch`, `timed out`) without burning retry attempts on remaining child rows.
   - Returns `changedEntities` so `AuthAndSyncProvider` invalidates only affected query keys (`invalidateForEntities`).
-- **Lifecycle Cooldown & Auth Deduplication (`src/features/shared/useAuthAndSync.tsx`):** Ignores redundant `TOKEN_REFRESHED` / `INITIAL_SESSION` events, compares restored user equality before `setUser`, and avoids duplicate initial/reconnect syncs via `SYNC_COOLDOWN_MS`.
+  - **Concurrent Coalescing Race & Cursor Guards (`syncEngine.ts`, `outboxHelper.ts`):**
+    - `syncEngine.ts` now deletes/updates `sync_outbox` rows using `WHERE id = ? AND idempotency_key = ?` so concurrent local edits coalesced mid-flight (`new idempotency_key`) are never deleted when an older HTTP upsert completes.
+    - Pull checks `if (error) throw ...` per table before entering `db.withTransactionAsync`, preventing `last_sync_at` from skipping failed tables or rolling back partial FK batches.
+- **Lifecycle Cooldown & Auth Deduplication (`src/features/shared/useAuthAndSync.tsx`):** Ignores redundant `TOKEN_REFRESHED` / `INITIAL_SESSION` events, compares restored user equality before `setUser`, tracks `activeUserIdRef` so an in-flight sync from a signed-out user cannot overwrite a newly signed-in account's UI state, and avoids duplicate initial/reconnect syncs via `SYNC_COOLDOWN_MS`.
+- **Foreground Timer Guard & Smooth Search Pagination:** `isForegroundAppState` (`!== 'background' && !== 'inactive'`) ensures timer ticks run when Android mounts with initial `'unknown'` state while pausing in background; `keepPreviousData` in `journal.tsx`, `projects.tsx`, and `search/index.tsx` prevents `LoadingSkeleton` flicker during debounced typing.
 
 ---
 
-## 4. Measurement & Device Profiling Note
+## 4. Reproducible Benchmarks & Baseline Limitations
 
-- **Verified locally (structural + Jest):** All changes are verified by TypeScript, ESLint, Expo Doctor, and Jest integration suites (including coalesced outbox counts and transport short-circuit assertions).
-- **Pending physical Android measurements:** Wall-clock cold-start latency, JS FPS on `realme 5i (Android 10)`, and SQLite query timings under large datasets should be measured on-device using the **EAS Development Build** (`com.morrow.app.dev`).
+Executed [`src/testing/__tests__/performance-benchmark.test.tsx`](../src/testing/__tests__/performance-benchmark.test.tsx) under controlled local Jest conditions (Node `node:sqlite` `:memory:` DB + React Native Testing Library + `jest.useFakeTimers()`):
+
+| Benchmark Operation | Dataset / Condition | Observed Measurement |
+| :--- | :--- | :---: |
+| SQLite Seed (`withTransactionAsync`) | 500 activities + 500 time sessions across 50 dates | `71.0 ms` |
+| `activityRepository.listByDate` | 1 target day hydrated out of 500 activities + 500 sessions | `2.0 ms` |
+| `activityRepository.listTimeline` | Journal initial page (`limit: 30, offset: 0`) | `3.0 ms` |
+| `activityRepository.listTimeline` (search) | Keyword search returning 50 matching activities out of 500 | `3.0 ms` |
+| `activityRepository.listRangeRaw` vs `listAllRaw` | Single-day scoped read (Daily Report) vs full ledger read | `1.0 ms` vs `7.0 ms` |
+| `dailyNoteRepository.search` | Scoped reflection `LIKE` search | `0.0 ms` |
+| `syncEngine.syncNow` transactional pull | 150 remote `projects` merged inside 1 `withTransactionAsync` | `36.0 ms` |
+| `ActiveTimerLiveClock` 1s tick isolation | 10 simulated seconds (`jest.advanceTimersByTime(10_000)`) | **1** parent render total (`0` tick-driven parent re-renders) |
+
+### Baseline & Device Profiling Limitations
+- No automated pre-optimization hardware baseline exists for physical Android (`realme 5i`, Android 10, 4GB RAM) because cold-start/warm-start times, Hermes JS thread FPS, memory RSS, and battery drain require on-device profiling tools (`adb shell am start -W com.morrow.app.dev/.MainActivity`, Android Studio Profiler / Perfetto) not present on this Windows workstation.
+- The timings above represent deterministic JS/SQLite execution costs under in-memory Node SQLite rather than physical flash I/O (`expo-sqlite` on eMMC/UFS storage); physical validation should re-confirm responsiveness with `npm run start:dev-client` on `realme 5i`.

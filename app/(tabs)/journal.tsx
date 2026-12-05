@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { ArrowDownUp, CalendarDays, Search, X } from 'lucide-react-native';
 import React, { useCallback, useMemo, useState } from 'react';
@@ -84,6 +84,7 @@ export default function JournalTimelineScreen() {
       limit,
     ],
     enabled: Boolean(user?.id),
+    placeholderData: keepPreviousData,
     queryFn: () =>
       activityRepository.listTimeline(user!.id, {
         search: debouncedSearch,

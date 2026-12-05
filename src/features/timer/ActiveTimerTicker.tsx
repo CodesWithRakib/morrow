@@ -16,14 +16,18 @@ import { useAuth } from '@/features/shared/useAuthAndSync';
 import { useUiStore } from '@/features/shared/uiStore';
 import { timerRepository } from '@/infrastructure/sqlite/repositories/timerRepository';
 
+function isForegroundAppState(state: string | null | undefined): boolean {
+  return state !== 'background' && state !== 'inactive';
+}
+
 /**
  * Self-contained live timestamp hook that ticks once per second ONLY while:
- * 1) the timer is actively running, 2) the screen is focused, and 3) AppState is active.
+ * 1) the timer is actively running, 2) the screen is focused, and 3) AppState is in foreground.
  */
 export function useLiveTimerNowMs(isRunning: boolean): number {
   const [isFocused, setIsFocused] = useState(true);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
+  const [appActive, setAppActive] = useState(() => isForegroundAppState(AppState.currentState));
 
   useFocusEffect(
     useCallback(() => {
@@ -35,7 +39,7 @@ export function useLiveTimerNowMs(isRunning: boolean): number {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      const active = next === 'active';
+      const active = isForegroundAppState(next);
       setAppActive(active);
       if (active) {
         setNowMs(Date.now());

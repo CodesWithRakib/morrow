@@ -62,6 +62,7 @@ export function AuthAndSyncProvider({ children }: { children: React.ReactNode })
 
   const mountedRef = useRef(true);
   const lastSyncAttemptAtRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -139,6 +140,14 @@ export function AuthAndSyncProvider({ children }: { children: React.ReactNode })
       if (set.has('reminders')) {
         void queryClient.invalidateQueries({ queryKey: ['reminders'] });
       }
+      if (
+        set.has('projects') ||
+        set.has('activities') ||
+        set.has('daily_notes') ||
+        set.has('saved_reports')
+      ) {
+        void queryClient.invalidateQueries({ queryKey: ['globalSearch'] });
+      }
       void queryClient.invalidateQueries({ queryKey: ['syncConflicts', targetUserId] });
     },
     [queryClient]
@@ -147,13 +156,17 @@ export function AuthAndSyncProvider({ children }: { children: React.ReactNode })
   const userId = user?.id;
   const userMode = user?.mode;
 
+  useEffect(() => {
+    activeUserIdRef.current = userId ?? null;
+  }, [userId]);
+
   const triggerSync = useCallback(async (): Promise<SyncRunResult | null> => {
     if (!userId) return null;
     lastSyncAttemptAtRef.current = Date.now();
     setSyncStatus('syncing');
     const result = await syncEngine.syncNow(userId);
     const conflicts = await searchAndSyncRepository.listConflicts(userId);
-    if (!mountedRef.current) return result;
+    if (!mountedRef.current || activeUserIdRef.current !== userId) return result;
 
     setPendingOutboxCount(result.pendingCount);
     setConflictCount(conflicts.length);

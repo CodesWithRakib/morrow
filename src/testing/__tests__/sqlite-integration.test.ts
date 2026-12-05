@@ -1,6 +1,7 @@
 import { useUiStore } from '@/features/shared/uiStore';
 import { buildUserExportPayload } from '@/infrastructure/export/dataExporter';
 import { runMigrations, setTestDatabaseExecutor } from '@/infrastructure/sqlite/database';
+import { SQLITE_MIGRATIONS } from '@/infrastructure/sqlite/migrations';
 import { activityRepository } from '@/infrastructure/sqlite/repositories/activityRepository';
 import {
   dailyNoteRepository,
@@ -261,5 +262,67 @@ describe('SQLite Persistence & Offline Outbox Integration', () => {
     });
     expect(await savedReportRepository.search(userA, 'milestone')).toHaveLength(1);
     expect(await savedReportRepository.search(userB, 'milestone')).toHaveLength(0);
+  });
+
+  test('upgrades existing v2 databases to v3 without losing data and enforces PRAGMA foreign_keys = ON', async () => {
+    const v2Exec = createInMemorySqliteExecutor();
+    await v2Exec.execAsync(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL);`
+    );
+
+    // Apply only v1 and v2 migrations to simulate an existing APK install
+    for (const mig of SQLITE_MIGRATIONS.filter((m) => m.version <= 2)) {
+      await v2Exec.withTransactionAsync(async () => {
+        for (const stmt of mig.statements) {
+          await v2Exec.execAsync(stmt);
+        }
+        await v2Exec.runAsync(
+          `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?);`,
+          mig.version,
+          mig.name,
+          '2026-12-01T00:00:00.000Z'
+        );
+      });
+    }
+
+    setTestDatabaseExecutor(v2Exec);
+    await profileRepository.ensureProfile({
+      id: userA,
+      displayName: 'Existing APK User',
+      email: 'existing@example.com',
+    });
+    const proj = await projectRepository.create(userA, { name: 'Pre-Upgrade Project', color: 'olive' });
+    await activityRepository.createQuickNote(userA, {
+      title: 'Pre-upgrade work item',
+      projectId: proj.id,
+      activityDate: '2026-12-04',
+    });
+
+    // Now run full migrations (upgrades v2 -> v3)
+    await runMigrations(v2Exec);
+
+    const appliedVersions = await v2Exec.getAllAsync<{ version: number }>(
+      `SELECT version FROM schema_migrations ORDER BY version ASC;`
+    );
+    expect(appliedVersions.map((r) => r.version)).toEqual([1, 2, 3]);
+
+    const indexes = await v2Exec.getAllAsync<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%';`
+    );
+    const indexNames = new Set(indexes.map((i) => i.name));
+    expect(indexNames.has('idx_activities_user_active_date')).toBe(true);
+    expect(indexNames.has('idx_time_sessions_user_status')).toBe(true);
+    expect(indexNames.has('idx_daily_notes_user_active')).toBe(true);
+    expect(indexNames.has('idx_saved_reports_user_active')).toBe(true);
+    expect(indexNames.has('idx_sync_conflicts_user_unresolved')).toBe(true);
+
+    // Existing rows intact after upgrade
+    const restoredAct = await activityRepository.listByDate(userA, '2026-12-04');
+    expect(restoredAct).toHaveLength(1);
+    expect(restoredAct[0]!.title).toBe('Pre-upgrade work item');
+
+    // Foreign keys enforced after runMigrations
+    const fkRow = await v2Exec.getFirstAsync<{ foreign_keys: number }>(`PRAGMA foreign_keys;`);
+    expect(fkRow?.foreign_keys).toBe(1);
   });
 });

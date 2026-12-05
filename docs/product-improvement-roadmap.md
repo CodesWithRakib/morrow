@@ -57,4 +57,11 @@
 
 - Native Google OAuth (`expo-auth-session` / `@react-native-google-signin/google-signin`) configuration when Android/Web OAuth client IDs are provisioned.
 - Today screen collapsible `"Open threads from earlier"` card surfacing recent uncompleted `in_progress` activities.
-- Multi-device end-to-end Maestro runs once `eas build --profile development` / Android SDK emulator environment is active.
+- Multi-device end-to-end Maestro runs (`.maestro/flows/core_e2e_journey.yaml`) once an Android emulator / `adb` workstation is attached alongside the existing **EAS Development Build (`com.morrow.app.dev`)**.
+
+---
+
+## Release & EAS Build Reconciliation (2026-12-05)
+
+- **Existing Development Build Status:** EAS project `codeswithrakibs-team/morrow` (`a137af03-f32a-4d7e-9dfb-84fae96d2141`) is linked, development cloud environment variables are configured, `eas project:info` succeeded, and the Android Development APK (`com.morrow.app.dev`) is installed on **realme 5i (Android 10)** with auth session restoration verified across close/reopen.
+- **Post-Build Changes:** All P0/P1/P2 roadmap fixes, SQLite v3 migration, and regression fixes are pure JS/TS (`package.json`, `app.config.ts`, and `eas.json` did not change after the APK build). A new EAS build is **not** required to verify these improvements via `npm run start:dev-client`.

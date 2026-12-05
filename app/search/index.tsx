@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { X } from 'lucide-react-native';
 import React, { useCallback, useMemo, useState } from 'react';
@@ -72,6 +72,7 @@ export default function GlobalSearchScreen() {
   const searchQuery = useQuery({
     queryKey: ['globalSearch', user?.id, normalized],
     enabled: Boolean(user?.id) && normalized.length > 0,
+    placeholderData: keepPreviousData,
     queryFn: async () => {
       const [activities, projects, notes, reports] = await Promise.all([
         activityRepository.listTimeline(user!.id, { search: normalized, limit: 100 }),
