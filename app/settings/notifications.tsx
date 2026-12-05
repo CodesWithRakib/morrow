@@ -1,4 +1,4 @@
-import { Bell, BellOff, Clock, Globe, Send } from 'lucide-react-native';
+import { Bell, BellOff, Globe, Send } from 'lucide-react-native';
 import React from 'react';
 import { Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { FilterChip, SecondaryButton } from '@/design-system/components/Buttons';
@@ -12,11 +12,7 @@ import { TABULAR_NUMS_STYLE, TYPOGRAPHY } from '@/design-system/tokens/typograph
 import { useNotificationSettingsController } from '@/features/notifications/useNotificationSettingsController';
 import { useUiStore } from '@/features/shared/uiStore';
 import { isTimeWithinQuietHours } from '@/infrastructure/notifications/notificationScheduler';
-import {
-  detectDeviceUses24Hour,
-  formatClockTime,
-  type TimeFormatPreference,
-} from '@/shared/utils/dates';
+import { formatClockTime } from '@/shared/utils/dates';
 
 const DAILY_TIMES = ['09:30', '17:00', '18:00', '20:00'];
 const PENDING_TIMES = ['19:00', '20:30', '21:00'];
@@ -29,7 +25,6 @@ const QUIET_PRESETS = [
 export default function NotificationPreferencesScreen() {
   const { colors } = useTheme();
   const timeFormat = useUiStore((s) => s.timeFormatPreference);
-  const setTimeFormat = useUiStore((s) => s.setTimeFormatPreference);
   const { openTimePicker, timePickerElement } = useTimePickerPrompt();
 
   const {
@@ -73,13 +68,6 @@ export default function NotificationPreferencesScreen() {
       : permStatus === 'denied'
         ? 'Blocked in Android Settings'
         : 'Will ask on enable';
-
-  const systemClockExample = detectDeviceUses24Hour() ? '24h' : '12h';
-  const timeFormatOptions: { value: TimeFormatPreference; label: string }[] = [
-    { value: 'system', label: `System (${systemClockExample})` },
-    { value: '12h', label: '12-hour (AM/PM)' },
-    { value: '24h', label: '24-hour' },
-  ];
 
   return (
     <ScreenContainer>
@@ -193,37 +181,6 @@ export default function NotificationPreferencesScreen() {
                 loading={sendingTest}
                 onPress={() => void handleSendTestNotification()}
               />
-            </View>
-
-            {/* Time Display Format */}
-            <View
-              style={[
-                styles.card,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}
-            >
-              <View style={styles.statusHeader}>
-                <Clock size={18} color={colors.primaryOlive} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[TYPOGRAPHY.body, { color: colors.foreground, fontWeight: '600' }]}>
-                    Time format
-                  </Text>
-                  <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>
-                    Applies to reminders, activity timestamps & time pickers (e.g. {formatClockTime('18:00', timeFormat)})
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.chipRow}>
-                {timeFormatOptions.map((opt) => (
-                  <FilterChip
-                    key={opt.value}
-                    label={opt.label}
-                    selected={timeFormat === opt.value}
-                    onPress={() => setTimeFormat(opt.value)}
-                  />
-                ))}
-              </View>
             </View>
 
             {/* Daily Work Reminder */}
@@ -383,7 +340,7 @@ export default function NotificationPreferencesScreen() {
                       onConfirm: (hhmm) => void updateQuietHours({ quiet_start: hhmm }),
                     })
                   }
-                  style={{ flex: 1 }}
+                  style={styles.customWindowBtn}
                 />
                 <SecondaryButton
                   label={`End: ${formatClockTime(quietEnd, timeFormat)}`}
@@ -395,7 +352,7 @@ export default function NotificationPreferencesScreen() {
                       onConfirm: (hhmm) => void updateQuietHours({ quiet_end: hhmm }),
                     })
                   }
-                  style={{ flex: 1 }}
+                  style={styles.customWindowBtn}
                 />
               </View>
             </View>
@@ -458,6 +415,12 @@ const styles = StyleSheet.create({
   },
   customWindowRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: SPACING.sm,
+  },
+  customWindowBtn: {
+    flexGrow: 1,
+    flexBasis: 132,
+    minWidth: 132,
   },
 });

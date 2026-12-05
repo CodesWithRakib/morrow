@@ -2,11 +2,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { AlertTriangle } from 'lucide-react-native';
+import { AlertTriangle, Clock } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { FilterChip, PrimaryButton } from '@/design-system/components/Buttons';
+import { FilterChip, IconButton, PrimaryButton } from '@/design-system/components/Buttons';
 import { ErrorState } from '@/design-system/components/Feedback';
 import { TextArea, TextField } from '@/design-system/components/Inputs';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
@@ -279,70 +279,72 @@ export default function ManualTimeEntryScreen() {
             </View>
           </View>
         ) : (
-          <View style={{ gap: SPACING.sm }}>
-            <View style={styles.timeRangeRow}>
-              <View style={{ flex: 1, gap: SPACING.xs }}>
-                <Controller
-                  control={form.control}
-                  name="startTime"
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      label="Start (HH:MM)"
-                      placeholder="09:00"
-                      value={field.value ?? ''}
-                      onChangeText={field.onChange}
-                      error={fieldState.error?.message}
-                    />
-                  )}
-                />
-                <FilterChip
-                  label={`Pick: ${formatClockTime(watchedStart || '09:00', timeFormat)}`}
-                  selected={false}
-                  onPress={() =>
-                    openTimePicker({
-                      title: 'Select start time',
-                      value: watchedStart || '09:00',
-                      timeFormat,
-                      onConfirm: (hhmm) =>
-                        form.setValue('startTime', hhmm, {
-                          shouldDirty: true,
-                          shouldValidate: true,
-                        }),
-                    })
-                  }
-                />
-              </View>
-              <View style={{ flex: 1, gap: SPACING.xs }}>
-                <Controller
-                  control={form.control}
-                  name="endTime"
-                  render={({ field, fieldState }) => (
-                    <TextField
-                      label="End (HH:MM)"
-                      placeholder="10:30"
-                      value={field.value ?? ''}
-                      onChangeText={field.onChange}
-                      error={fieldState.error?.message}
-                    />
-                  )}
-                />
-                <FilterChip
-                  label={`Pick: ${formatClockTime(watchedEnd || '09:45', timeFormat)}`}
-                  selected={false}
-                  onPress={() =>
-                    openTimePicker({
-                      title: 'Select end time',
-                      value: watchedEnd || '09:45',
-                      timeFormat,
-                      onConfirm: (hhmm) =>
-                        form.setValue('endTime', hhmm, {
-                          shouldDirty: true,
-                          shouldValidate: true,
-                        }),
-                    })
-                  }
-                />
-              </View>
+          <View style={styles.timeRangeRow}>
+            <View style={styles.timeRangeCol}>
+              <Controller
+                control={form.control}
+                name="startTime"
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label={`Start · ${formatClockTime(watchedStart || '09:00', timeFormat)}`}
+                    placeholder="09:00"
+                    value={field.value ?? ''}
+                    onChangeText={field.onChange}
+                    error={fieldState.error?.message}
+                    rightElement={
+                      <IconButton
+                        accessibilityLabel="Pick start time"
+                        icon={<Clock size={18} color={colors.muted} />}
+                        onPress={() =>
+                          openTimePicker({
+                            title: 'Select start time',
+                            value: watchedStart || '09:00',
+                            timeFormat,
+                            onConfirm: (hhmm) =>
+                              form.setValue('startTime', hhmm, {
+                                shouldDirty: true,
+                                shouldValidate: true,
+                              }),
+                          })
+                        }
+                      />
+                    }
+                  />
+                )}
+              />
+            </View>
+            <View style={styles.timeRangeCol}>
+              <Controller
+                control={form.control}
+                name="endTime"
+                render={({ field, fieldState }) => (
+                  <TextField
+                    label={`End · ${formatClockTime(watchedEnd || '09:45', timeFormat)}`}
+                    placeholder="10:30"
+                    value={field.value ?? ''}
+                    onChangeText={field.onChange}
+                    error={fieldState.error?.message}
+                    rightElement={
+                      <IconButton
+                        accessibilityLabel="Pick end time"
+                        icon={<Clock size={18} color={colors.muted} />}
+                        onPress={() =>
+                          openTimePicker({
+                            title: 'Select end time',
+                            value: watchedEnd || '09:45',
+                            timeFormat,
+                            onConfirm: (hhmm) =>
+                              form.setValue('endTime', hhmm, {
+                                shouldDirty: true,
+                                shouldValidate: true,
+                              }),
+                          })
+                        }
+                      />
+                    }
+                  />
+                )}
+              />
             </View>
           </View>
         )}
@@ -441,7 +443,13 @@ const styles = StyleSheet.create({
   },
   timeRangeRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: SPACING.md,
+  },
+  timeRangeCol: {
+    flexGrow: 1,
+    flexBasis: 145,
+    minWidth: 145,
   },
   conflictCard: {
     borderRadius: RADII.surface,

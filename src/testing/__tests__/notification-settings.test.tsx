@@ -180,7 +180,7 @@ describe('NotificationPreferencesScreen — Switch Stability, Scheduling & Time 
     });
   });
 
-  test('refreshes system status on AppState resume, toggles 12h/24h format, and sends test notifications', async () => {
+  test('refreshes system status on AppState resume, follows 12h/24h format preference, and sends test notifications', async () => {
     let listener: ((state: string) => void) | undefined;
     const addListenerSpy = jest
       .spyOn(AppState, 'addEventListener')
@@ -196,11 +196,15 @@ describe('NotificationPreferencesScreen — Switch Stability, Scheduling & Time 
       expect(getByText('Android notification tray')).toBeTruthy();
     });
 
-    await fireEvent.press(getByText('12-hour (AM/PM)'));
+    await act(async () => {
+      useUiStore.getState().setTimeFormatPreference('12h');
+    });
     expect(getByText('9:30 AM')).toBeTruthy();
     expect(getByText('6:00 PM')).toBeTruthy();
 
-    await fireEvent.press(getByText('24-hour'));
+    await act(async () => {
+      useUiStore.getState().setTimeFormatPreference('24h');
+    });
     expect(getByText('09:30')).toBeTruthy();
     expect(getByText('18:00')).toBeTruthy();
 

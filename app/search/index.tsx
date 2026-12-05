@@ -291,7 +291,9 @@ export default function GlobalSearchScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <View style={styles.centerWrap}>
-        <ScreenHeader title="Search" />
+        <View style={{ paddingHorizontal: SPACING.lg }}>
+          <ScreenHeader title="Search" />
+        </View>
 
         <View style={styles.controlsWrap}>
           <TextField

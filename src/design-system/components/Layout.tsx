@@ -46,6 +46,7 @@ export function ScreenHeader({
             accessibilityLabel="Go back"
             icon={<ArrowLeft size={22} color={colors.foreground} />}
             onPress={onBack ?? (() => router.back())}
+            style={styles.backButton}
           />
         ) : null}
         {title ? (
@@ -380,7 +381,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     minHeight: 52,
-    paddingHorizontal: SPACING.sm,
+    paddingHorizontal: 0,
+  },
+  backButton: {
+    marginLeft: -10,
   },
   headerLeft: {
     flexDirection: 'row',
