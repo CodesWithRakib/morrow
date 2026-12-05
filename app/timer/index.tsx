@@ -38,6 +38,7 @@ const ActiveTimerCenterPanel = React.memo(function ActiveTimerCenterPanel({
   onCapTwoHours: (overrideEndedAtMs: number) => void;
 }) {
   const { colors, isDark } = useTheme();
+  const timeFormat = useUiStore((s) => s.timeFormatPreference);
   const isRunning = ctx.session.status === 'running';
   const nowMs = useLiveTimerNowMs(isRunning);
   const { elapsedSeconds, clockAnomaly } = computeSessionElapsed(ctx.session, nowMs);
@@ -68,7 +69,7 @@ const ActiveTimerCenterPanel = React.memo(function ActiveTimerCenterPanel({
       />
 
       <Text style={[TYPOGRAPHY.body, { color: colors.muted }]}>
-        Started at {formatTimeOfDay(ctx.session.started_at)}
+        Started at {formatTimeOfDay(ctx.session.started_at, timeFormat)}
         {ctx.session.accumulated_paused_seconds > 0
           ? ` · Paused ${Math.round(ctx.session.accumulated_paused_seconds / 60)}m`
           : ''}

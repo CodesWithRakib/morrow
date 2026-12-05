@@ -197,12 +197,21 @@ export function ConfirmDialog({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={onCancel}
     >
-      <View style={[styles.dialogBackdrop, { backgroundColor: colors.scrim }]}>
+      <View
+        accessibilityViewIsModal
+        style={[styles.dialogBackdrop, { backgroundColor: colors.scrim }]}
+      >
+        <Pressable
+          accessibilityLabel="Dismiss dialog"
+          onPress={onCancel}
+          style={StyleSheet.absoluteFill}
+        />
         <View
-          accessibilityViewIsModal
           style={[
             styles.dialogCard,
             { backgroundColor: colors.surface, borderColor: colors.border },

@@ -4,15 +4,18 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from '@/design-system/theme/ThemeProvider';
 import AuthCallbackScreen from '../../../app/auth/callback';
 import ResetPasswordScreen from '../../../app/auth/reset';
+import AuthScreen from '../../../app/(auth)/auth';
+import WelcomeScreen from '../../../app/(onboarding)/welcome';
 import { authService } from '@/infrastructure/auth/authSession';
 
 const mockReplace = jest.fn();
+const mockPush = jest.fn();
 let mockParams: Record<string, string> = {};
 let mockLinkingUrl: string | null = null;
 const mockRefreshSession = jest.fn().mockResolvedValue(undefined);
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ replace: mockReplace, back: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace, back: jest.fn(), push: mockPush }),
   useLocalSearchParams: () => mockParams,
 }));
 
@@ -164,5 +167,28 @@ describe('Auth Callback & Password Reset Screens', () => {
     sessionSpy.mockRestore();
     updateSpy.mockRestore();
     signOutSpy.mockRestore();
+  });
+
+  test('WelcomeScreen routes Already have an account directly to signin mode and AuthScreen defaults to Login', async () => {
+    const { getByText } = await render(wrap(<WelcomeScreen />));
+    await fireEvent.press(getByText('I already have an account'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/(auth)/auth',
+      params: { mode: 'signin' },
+    });
+
+    mockParams = { mode: 'signin' };
+    const authView = await render(wrap(<AuthScreen />));
+    expect(authView.getByText('Welcome back')).toBeTruthy();
+    expect(authView.getByText('Sign in')).toBeTruthy();
+    expect(authView.queryByText('Create your ledger')).toBeNull();
+    expect(authView.queryByText('Create account')).toBeNull();
+
+    await fireEvent.press(authView.getByLabelText("Don't have an account? Sign up"));
+    expect(authView.getByText('Create your ledger')).toBeTruthy();
+    expect(authView.getByText('Create account')).toBeTruthy();
+
+    await fireEvent.press(authView.getByLabelText('Already have an account? Sign in'));
+    expect(authView.getByText('Welcome back')).toBeTruthy();
   });
 });

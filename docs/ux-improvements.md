@@ -50,3 +50,26 @@
 5. **Project Detail Quick Actions (`app/project/[id].tsx`):** Added direct `"Log time"` CTA pre-filled with the project ID and activity count context when > 15 activities exist.
 6. **Onboarding Reminder Permission Sync (`app/(auth)/auth.tsx`, `app/(onboarding)/preferences.tsx`):** Enabling reminders during onboarding now requests notification permission contextually and schedules notifications immediately when granted; `app/settings/notifications.tsx` refreshes permission status on `AppState` resume from Android System Settings (covering Android 10 manual disablement as well as Android 13+ runtime prompts).
 7. **Smooth Debounced Search (`journal.tsx`, `projects.tsx`, `search/index.tsx`):** Added TanStack Query `placeholderData: keepPreviousData` alongside 180ms debounced queries so `LoadingSkeleton` does not flicker between keystrokes.
+
+---
+
+## 4. Notification Settings, Navigation Chrome, Sheet Gestures & Auth UX Overhaul
+
+1. **Notification Delivery Clarity & Test Delivery (`app/settings/notifications.tsx`, `src/infrastructure/notifications/notificationScheduler.ts`, `app/_layout.tsx`):**
+   - Added a **Delivery & Status** card explicitly stating that scheduled reminders appear in the Android notification tray (and briefly as a calm foreground toast when Morrow is open), showing live Android system permission status and active schedule count.
+   - Added a **Send test notification** action with explicit user feedback when delivery succeeds or when Android system notification permission blocks delivery.
+2. **Flicker-Free Notification Switches (`src/features/notifications/useNotificationSettingsController.ts`, `notesAndReportsRepository.ts`):**
+   - Eliminated `ON → OFF → ON` Android switch flickering by binding switches to a single React Query cache source of truth updated synchronously on touch before SQLite writes, serializing concurrent toggles via a sequential mutation queue, persisting Quiet Hours atomically across both reminder categories (`upsertQuietHoursAll`), avoiding redundant intermediate `syncReminderSchedules` calls, and rolling back to `lastPersistedRef` only on actual persistence failure.
+3. **Customizable 12-Hour / 24-Hour Time Format (`src/shared/utils/dates.ts`, `src/infrastructure/preferences/devicePreferences.ts`, `src/features/shared/uiStore.ts`):**
+   - Added `timeFormatPreference` (`System`, `12-hour (AM/PM)`, `24-hour`) persisted in `SecureStore` across restarts without altering stored ISO/24h database formats or adding DB migrations. Applied consistently across `NotificationPreferencesScreen`, `Settings`, `ActivityRow`, `ActivityDetailScreen`, `ActiveTimerDetailScreen`, and `ManualTimeEntryScreen`.
+4. **Live Automatic Timezone Clarity & Custom Time Picker (`app/settings/notifications.tsx`, `src/design-system/components/TimePickerField.tsx`):**
+   - Displays the device's live IANA timezone and UTC offset (e.g., `Asia/Dhaka (UTC+06:00)`), refreshes on `AppState` resume, updates local profile timezone + reschedules active reminders if timezone changes, and provides native Android TimePicker (`@react-native-community/datetimepicker`, plus cross-platform fallback sheet) for Daily Work Reminder, Pending Work Reminder, and custom Quiet Hours Start/End times.
+5. **Active Tab Visibility & Non-Overlapping Bottom Navigation (`src/design-system/components/FloatingDock.tsx`, `app/(tabs)/_layout.tsx`, `today.tsx`, `journal.tsx`, `reports.tsx`, `projects.tsx`):**
+   - Added a distinct active-tab olive capsule background, subtle border, stronger icon stroke, and bold olive label on `FloatingDock`.
+   - Moved `FloatingDock` (+ `MiniTimerBar`) from an `absolute` overlay into a docked bottom flex footer above Android's `insets.bottom`, eliminating content bleed below/behind the dock, double-applied bottom insets, and `+104`/`+156` dead trailing padding across tabs.
+6. **Draggable Snap/Dismiss Bottom Sheet (`src/design-system/components/Layout.tsx`, `src/features/capture/CaptureSheet.tsx`):**
+   - Added drag-handle + header `PanResponder` vertical gestures to expand (`92%`), snap back (`80%`), and dismiss downward cleanly while keeping internal `ScrollView` scrolling, Android hardware Back dismissal, `ConfirmDialog` center alerts, and `dismissDisabled={submitting}` active-save protection intact.
+7. **Personalized Today Greeting (`app/(tabs)/today.tsx`, `src/shared/utils/dates.ts`):**
+   - Uses `formatPersonalizedGreeting(profile?.display_name ?? user?.displayName)` following local device time (`Good morning/afternoon/evening, <FirstName>`), rejecting email addresses, technical IDs, and generic placeholders (`"Morrow User"`) gracefully without extra network calls.
+8. **Direct Sign-In Navigation (`app/(onboarding)/welcome.tsx`, `app/(onboarding)/preferences.tsx`, `app/(auth)/auth.tsx`):**
+   - `"I already have an account"` (and auth callback `"Back to Sign In"`) now open **Welcome back** (`Sign In`) directly by default without competing Create Account tabs, pairing with explicit footer links (`"Don’t have an account? Sign up"` / `"Already have an account? Sign in"`), while `"Get Started"` onboarding still routes directly to **Create Account**.

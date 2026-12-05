@@ -60,15 +60,17 @@ Because Morrow uses native Android modules (`expo-sqlite`, `expo-secure-store`, 
 - **Bug Evidence to Collect:** Screen recording from Create Account tap to Today load; screenshot of Supabase `profiles` row; `logcat` errors if any.
 
 #### `QA-AUTH-02` — Invalid Credentials & Duplicate Account
-- **Preconditions:** `qa.userA` exists in Supabase; user is signed out on **Sign In / Create Account**.
+- **Preconditions:** `qa.userA` exists in Supabase; user is signed out on **Welcome** (`"Your work, remembered."`).
 - **Steps:**
-  1. Switch to **Create Account** and attempt signup with `qa.userA`'s email.
-  2. Switch to **Sign In**, enter `qa.userA` and an incorrect password (`WrongPass99`), tap **Sign in**.
-  3. Clear password, enter empty/malformed email, tap **Sign in**.
+  1. From **Welcome**, tap **I already have an account** → verify **Welcome back** (Sign In) opens directly with NO Create Account tab selected.
+  2. Tap **Don’t have an account? Sign up** to open **Create your ledger** → attempt signup with `qa.userA`'s email.
+  3. Tap **Already have an account? Sign in** → enter `qa.userA` and an incorrect password (`WrongPass99`), tap **Sign in**.
+  4. Clear password, enter empty/malformed email, tap **Sign in** (also confirm **Forgot password?** link opens reset flow cleanly).
 - **Expected Result:**
-  1. Duplicate signup shows inline error (`"An account with this email already exists..."`) without creating a session.
-  2. Wrong password shows `"Email or password is incorrect."`.
-  3. Malformed inputs trigger inline Zod messages without network calls.
+  1. `"I already have an account"` opens Sign In directly (`Welcome back`), with clean navigation to Sign Up & Forgot Password.
+  2. Duplicate signup shows inline error (`"An account with this email already exists..."`) without creating a session.
+  3. Wrong password shows `"Email or password is incorrect."`.
+  4. Malformed inputs trigger inline Zod messages without network calls.
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
 - **Bug Evidence to Collect:** Screenshots of each inline error state; verify no stack trace or raw token appears.
 
@@ -241,13 +243,14 @@ Because Morrow uses native Android modules (`expo-sqlite`, `expo-secure-store`, 
 
 ### E. Android Experience (Keyboard, Layouts, Back Button, Theme, Notifications, Export & Deletion)
 
-#### `QA-UI-01` — Keyboard, Scrollable `BottomSheet`, Safe Areas & Appearance Switching
+#### `QA-UI-01` — Keyboard, Draggable `BottomSheet`, Safe Areas, Personalized Greeting & Dock Layout
 - **Preconditions:** Running `com.morrow.app.dev` on physical Android (including compact displays such as `360dp` / `realme 5i`).
 - **Steps:**
-  1. Open **Settings → Appearance** → switch `Light` → `Dark` → `System default`; verify live preview & full app contrast (status bar icons adapt properly).
-  2. Open **CaptureSheet** (`+`), tap inside `"What did you work on?"` to raise the Android soft keyboard, scroll inside the sheet, and verify `"Save moment"` / `"Start timer"` remains reachable and clickable.
-  3. Repeat keyboard visibility checks on **Manual Time Entry**, **Edit Activity**, **Daily Reflection**, and **Report Editor**; test scrolling **Today**, **Journal**, **Projects**, and **Reports** to verify bottom items clear both `MiniTimerBar` and `FloatingDock` above Android gesture/navigation insets.
-- **Expected Result:** No text overlaps, no clipped labels under system status/gesture/navigation bars, `BottomSheet` scrolls smoothly with keyboard open, and bottom action buttons remain reachable.
+  1. On **Today**, verify header greeting reflects local time and user's first name (e.g. `"Good afternoon, Rakib"`, never email/UUID), and verify active bottom tab shows clear olive pill highlight on `FloatingDock`.
+  2. Open **Settings → Appearance** → switch `Light` → `Dark` → `System default`; verify live preview, active tab highlight, & full app contrast (status/nav bar icons adapt properly).
+  3. Open **CaptureSheet** (`+`), tap inside `"What did you work on?"` to raise Android soft keyboard, drag the handle up to expand (`92%`), drag slightly and release to ensure no accidental snap close, then drag down past threshold (or press Back) to dismiss.
+  4. Repeat keyboard visibility checks on **Manual Time Entry**, **Edit Activity**, **Daily Reflection**, and **Report Editor**; scroll **Today**, **Journal**, **Projects**, and **Reports** to their final items (both with and without `MiniTimerBar`) and confirm zero content peeks behind or below `FloatingDock`, no huge empty void appears below content, and Android 10 bottom navigation insets are respected.
+- **Expected Result:** Personalized greeting renders without flicker; active tab pill is unmistakable in Light & Dark modes; `BottomSheet` expands/dismisses smoothly on drag and Back press; no text overlaps or leaks behind/below `FloatingDock`; and last list items scroll cleanly above `MiniTimerBar` + `FloatingDock`.
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
 - **Bug Evidence to Collect:** Screenshots of Dark mode Today + `CaptureSheet` with keyboard open + bottom of scrollable list above dock.
 
@@ -265,15 +268,16 @@ Because Morrow uses native Android modules (`expo-sqlite`, `expo-secure-store`, 
 - **Pass/Fail:** `[ ] Pass  [ ] Fail`
 - **Bug Evidence to Collect:** Short screen recording of all 4 Back button interactions.
 
-#### `QA-NOTIF-01` — Notification Permissions & Quiet Hours *(Requires EAS Dev Build; Split by Android OS)*
+#### `QA-NOTIF-01` — Notification Delivery, Switch Stability, Time Format, Timezone & Custom Time Picker *(Requires EAS Dev Build; Split by Android OS)*
 
 **Part A — Android 10 (API 29, e.g., `realme 5i`) Checks:**
 - *Note:* Android 10 grants notification permission at install time and has no OS runtime `POST_NOTIFICATIONS` `Don't allow` dialog.
 - **Steps:**
-  1. Open **Profile & Settings → Notifications** → toggle **Daily work reminder** ON (`18:00`) and verify toggle enables directly without errors.
-  2. Open Android **System Settings → Apps → Morrow (Dev) → Notifications**, turn OFF notifications manually, then return to Morrow (via Android Recents / app resume).
-  3. Verify `AppState` resume detection immediately shows `"Notifications are turned off"` banner with **Open system settings** button.
-  4. Re-enable Notifications in Android System Settings, return to Morrow (verify banner clears), set reminder time `22:30` and enable **Quiet hours** (`22:00 – 08:00`).
+  1. Open **Profile & Settings → Notifications** → verify **Delivery & Status** clearly explains notifications appear in the Android notification tray, displays live device timezone (e.g. `Asia/Dhaka (UTC+06:00)`), and shows schedule/permission status.
+  2. Toggle **Daily work reminder** ON/OFF rapidly and back ON → verify smooth immediate toggle response with **zero `ON → OFF → ON` flicker**.
+  3. Switch **Time format** (`12-hour (AM/PM)` vs `24-hour`) → tap **Choose time...** on Daily Work Reminder and custom Start/End on Quiet Hours to verify native Android TimePicker respects the selected clock format (`12h`/`24h`); force-close and reopen Morrow to confirm time format selection persists cleanly while timestamps remain intact.
+  4. Tap **Send test notification** → confirm toast appears when Morrow is open AND notification lands in Android's notification tray/shade.
+  5. Open Android **System Settings → Apps → Morrow (Dev) → Notifications**, turn OFF notifications manually, return to Morrow → verify banner `"Notifications are turned off"` shows immediately, **Send test notification** reports blocked permission clearly, then re-enable Notifications, confirm banner clears, and verify Quiet Hours skip scheduled alerts (`22:00 – 08:00`).
 
 **Part B — Android 13+ (API 33+) Runtime Permission Checks:**
 - **Preconditions:** Fresh install of `com.morrow.app.dev` on Android 13+.

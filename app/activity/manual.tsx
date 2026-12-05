@@ -10,6 +10,7 @@ import { FilterChip, PrimaryButton } from '@/design-system/components/Buttons';
 import { ErrorState } from '@/design-system/components/Feedback';
 import { TextArea, TextField } from '@/design-system/components/Inputs';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
+import { useTimePickerPrompt } from '@/design-system/components/TimePickerField';
 import { EditorialTitle } from '@/design-system/components/Typography';
 import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { resolveProjectColor } from '@/design-system/tokens/colors';
@@ -24,6 +25,7 @@ import { projectRepository } from '@/infrastructure/sqlite/repositories/projectR
 import {
   addDays,
   combineLocalDateAndTimeToIso,
+  formatClockTime,
   formatTimeOfDay,
   toLocalDateString,
 } from '@/shared/utils/dates';
@@ -39,9 +41,11 @@ export default function ManualTimeEntryScreen() {
   const { colors, isDark } = useTheme();
   const { user, triggerSync } = useAuth();
   const showToast = useUiStore((s) => s.showToast);
+  const timeFormat = useUiStore((s) => s.timeFormatPreference);
 
   const [submitting, setSubmitting] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const { openTimePicker, timePickerElement } = useTimePickerPrompt();
   const todayStr = toLocalDateString();
   const yesterdayStr = addDays(todayStr, -1);
 
@@ -275,36 +279,70 @@ export default function ManualTimeEntryScreen() {
             </View>
           </View>
         ) : (
-          <View style={styles.timeRangeRow}>
-            <View style={{ flex: 1 }}>
-              <Controller
-                control={form.control}
-                name="startTime"
-                render={({ field, fieldState }) => (
-                  <TextField
-                    label="Start (24h HH:MM)"
-                    placeholder="09:00"
-                    value={field.value ?? ''}
-                    onChangeText={field.onChange}
-                    error={fieldState.error?.message}
-                  />
-                )}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Controller
-                control={form.control}
-                name="endTime"
-                render={({ field, fieldState }) => (
-                  <TextField
-                    label="End (24h HH:MM)"
-                    placeholder="10:30"
-                    value={field.value ?? ''}
-                    onChangeText={field.onChange}
-                    error={fieldState.error?.message}
-                  />
-                )}
-              />
+          <View style={{ gap: SPACING.sm }}>
+            <View style={styles.timeRangeRow}>
+              <View style={{ flex: 1, gap: SPACING.xs }}>
+                <Controller
+                  control={form.control}
+                  name="startTime"
+                  render={({ field, fieldState }) => (
+                    <TextField
+                      label="Start (HH:MM)"
+                      placeholder="09:00"
+                      value={field.value ?? ''}
+                      onChangeText={field.onChange}
+                      error={fieldState.error?.message}
+                    />
+                  )}
+                />
+                <FilterChip
+                  label={`Pick: ${formatClockTime(watchedStart || '09:00', timeFormat)}`}
+                  selected={false}
+                  onPress={() =>
+                    openTimePicker({
+                      title: 'Select start time',
+                      value: watchedStart || '09:00',
+                      timeFormat,
+                      onConfirm: (hhmm) =>
+                        form.setValue('startTime', hhmm, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        }),
+                    })
+                  }
+                />
+              </View>
+              <View style={{ flex: 1, gap: SPACING.xs }}>
+                <Controller
+                  control={form.control}
+                  name="endTime"
+                  render={({ field, fieldState }) => (
+                    <TextField
+                      label="End (HH:MM)"
+                      placeholder="10:30"
+                      value={field.value ?? ''}
+                      onChangeText={field.onChange}
+                      error={fieldState.error?.message}
+                    />
+                  )}
+                />
+                <FilterChip
+                  label={`Pick: ${formatClockTime(watchedEnd || '09:45', timeFormat)}`}
+                  selected={false}
+                  onPress={() =>
+                    openTimePicker({
+                      title: 'Select end time',
+                      value: watchedEnd || '09:45',
+                      timeFormat,
+                      onConfirm: (hhmm) =>
+                        form.setValue('endTime', hhmm, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        }),
+                    })
+                  }
+                />
+              </View>
             </View>
           </View>
         )}
@@ -324,8 +362,8 @@ export default function ManualTimeEntryScreen() {
               </Text>
             </View>
             <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>
-              Existing window: {formatTimeOfDay(overlapConflicts[0]!.startedAt)} –{' '}
-              {formatTimeOfDay(overlapConflicts[0]!.endedAt)}. Totals automatically merge overlaps, or adjust your times above.
+              Existing window: {formatTimeOfDay(overlapConflicts[0]!.startedAt, timeFormat)} –{' '}
+              {formatTimeOfDay(overlapConflicts[0]!.endedAt, timeFormat)}. Totals automatically merge overlaps, or adjust your times above.
             </Text>
             <Pressable
               onPress={() => form.setValue('allowOverlap', !allowOverlap)}
@@ -386,6 +424,8 @@ export default function ManualTimeEntryScreen() {
           onPress={handleSave}
         />
       </View>
+
+      {timePickerElement}
     </ScreenContainer>
   );
 }

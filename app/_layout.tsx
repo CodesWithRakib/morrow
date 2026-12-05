@@ -6,9 +6,10 @@ import {
   useFonts,
 } from '@expo-google-fonts/geist';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import * as Notifications from 'expo-notifications';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ToastHost } from '@/design-system/components/Feedback';
@@ -60,6 +61,25 @@ export default function RootLayout() {
 
   const themePreference = useUiStore((s) => s.themePreference);
   const setThemePreference = useUiStore((s) => s.setThemePreference);
+  const hydrateDevicePreferences = useUiStore((s) => s.hydrateDevicePreferences);
+  const showToast = useUiStore((s) => s.showToast);
+
+  useEffect(() => {
+    void hydrateDevicePreferences();
+  }, [hydrateDevicePreferences]);
+
+  useEffect(() => {
+    if (typeof Notifications.addNotificationReceivedListener !== 'function') return;
+    const sub = Notifications.addNotificationReceivedListener((notification) => {
+      const title = notification.request.content.title;
+      const body = notification.request.content.body;
+      const summary = title || body;
+      if (summary) {
+        showToast({ message: summary, tone: 'default' });
+      }
+    });
+    return () => sub.remove();
+  }, [showToast]);
 
   if (!fontsLoaded) {
     return null;

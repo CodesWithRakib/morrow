@@ -67,6 +67,8 @@
     - Pull checks `if (error) throw ...` per table before entering `db.withTransactionAsync`, preventing `last_sync_at` from skipping failed tables or rolling back partial FK batches.
 - **Lifecycle Cooldown & Auth Deduplication (`src/features/shared/useAuthAndSync.tsx`):** Ignores redundant `TOKEN_REFRESHED` / `INITIAL_SESSION` events, compares restored user equality before `setUser`, tracks `activeUserIdRef` so an in-flight sync from a signed-out user cannot overwrite a newly signed-in account's UI state, and avoids duplicate initial/reconnect syncs via `SYNC_COOLDOWN_MS`.
 - **Foreground Timer Guard & Smooth Search Pagination:** `isForegroundAppState` (`!== 'background' && !== 'inactive'`) ensures timer ticks run when Android mounts with initial `'unknown'` state while pausing in background; `keepPreviousData` in `journal.tsx`, `projects.tsx`, and `search/index.tsx` prevents `LoadingSkeleton` flicker during debounced typing.
+- **Serialized Notification Scheduling & Atomic Quiet Hours (`notificationScheduler.ts`, `useNotificationSettingsController.ts`, `notesAndReportsRepository.ts`):** Serialized reminder cancellation/scheduling (`scheduleQueue`), consolidated Quiet Hours updates into a single SQLite transaction (`upsertQuietHoursAll`), and removed post-toggle full-query invalidation refetches so switches update synchronously without redundant OS alarm churn.
+- **Flex-Docked Bottom Navigation Layout (`FloatingDock.tsx`, `app/(tabs)/_layout.tsx`):** Replaced absolute overlay positioning and fixed `+104`/`+156` list spacers with flex-flow tab viewport sizing above `MiniTimerBar` + `FloatingDock`, eliminating double inset recalculations and off-screen list bleed.
 
 ---
 

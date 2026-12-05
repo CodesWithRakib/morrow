@@ -44,7 +44,7 @@ export default function WelcomeScreen() {
             testID="welcome-get-started"
           />
           <Pressable
-            onPress={() => router.push('/(auth)/auth')}
+            onPress={() => router.push({ pathname: '/(auth)/auth', params: { mode: 'signin' } })}
             accessibilityRole="button"
             accessibilityLabel="I already have an account"
             style={styles.secondaryLink}

@@ -278,7 +278,7 @@ export const reminderRepository = {
   async list(userId: string): Promise<ReminderPreference[]> {
     const db = await getDatabase();
     const rows = await db.getAllAsync<ReminderRow>(
-      `SELECT * FROM reminders WHERE user_id = ?;`,
+      `SELECT * FROM reminders WHERE user_id = ? ORDER BY type ASC;`,
       userId
     );
     return rows.map((r) => ({
@@ -286,6 +286,99 @@ export const reminderRepository = {
       enabled: r.enabled === 1,
       quiet_hours_enabled: r.quiet_hours_enabled === 1,
     }));
+  },
+
+  async upsertQuietHoursAll(
+    userId: string,
+    patch: Partial<Pick<ReminderPreference, 'quiet_hours_enabled' | 'quiet_start' | 'quiet_end'>>
+  ): Promise<ReminderPreference[]> {
+    const types: ReminderType[] = ['daily_log', 'pending_work'];
+    const db = await getDatabase();
+
+    await db.withTransactionAsync(async () => {
+      const now = new Date().toISOString();
+      for (const type of types) {
+        const existingRow = await db.getFirstAsync<ReminderRow>(
+          `SELECT * FROM reminders WHERE user_id = ? AND type = ?;`,
+          userId,
+          type
+        );
+        const existing: ReminderPreference | undefined = existingRow
+          ? {
+              ...existingRow,
+              enabled: existingRow.enabled === 1,
+              quiet_hours_enabled: existingRow.quiet_hours_enabled === 1,
+            }
+          : undefined;
+
+        const next: ReminderPreference = existing
+          ? {
+              ...existing,
+              ...patch,
+              version: existing.version + 1,
+              updated_at: now,
+            }
+          : {
+              id: generateUuid(),
+              user_id: userId,
+              type,
+              enabled: false,
+              local_time: type === 'daily_log' ? '18:00' : '20:00',
+              quiet_hours_enabled: patch.quiet_hours_enabled ?? false,
+              quiet_start: patch.quiet_start ?? '22:00',
+              quiet_end: patch.quiet_end ?? '08:00',
+              version: 1,
+              created_at: now,
+              updated_at: now,
+            };
+
+        if (existing) {
+          await db.runAsync(
+            `UPDATE reminders SET
+              enabled = ?, local_time = ?, quiet_hours_enabled = ?,
+              quiet_start = ?, quiet_end = ?, version = ?, updated_at = ?
+             WHERE id = ? AND user_id = ?;`,
+            next.enabled ? 1 : 0,
+            next.local_time,
+            next.quiet_hours_enabled ? 1 : 0,
+            next.quiet_start,
+            next.quiet_end,
+            next.version,
+            next.updated_at,
+            next.id,
+            userId
+          );
+        } else {
+          await db.runAsync(
+            `INSERT INTO reminders (
+              id, user_id, type, enabled, local_time, quiet_hours_enabled,
+              quiet_start, quiet_end, version, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+            next.id,
+            next.user_id,
+            next.type,
+            next.enabled ? 1 : 0,
+            next.local_time,
+            next.quiet_hours_enabled ? 1 : 0,
+            next.quiet_start,
+            next.quiet_end,
+            next.version,
+            next.created_at,
+            next.updated_at
+          );
+        }
+
+        await enqueueOutboxMutation(db, {
+          userId,
+          entityType: 'reminders',
+          entityId: next.id,
+          operation: 'upsert',
+          payload: next,
+        });
+      }
+    });
+
+    return this.list(userId);
   },
 
   async upsert(

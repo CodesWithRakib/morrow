@@ -1,9 +1,12 @@
 import { useRouter } from 'expo-router';
 import { ArrowLeft, X } from 'lucide-react-native';
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Animated,
+  Dimensions,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -133,47 +136,229 @@ export interface BottomSheetProps {
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  dismissDisabled?: boolean;
+  initialSnap?: 'compact' | 'expanded';
 }
 
-export function BottomSheet({ visible, onClose, title, children }: BottomSheetProps) {
+export function BottomSheet({
+  visible,
+  onClose,
+  title,
+  children,
+  dismissDisabled = false,
+  initialSnap = 'compact',
+}: BottomSheetProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotionPreference();
+
+  const [expanded, setExpanded] = useState(initialSnap === 'expanded');
+  const [isClosing, setIsClosing] = useState(false);
+  const [translateY] = useState(() => new Animated.Value(0));
+  const [backdropOpacity] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (!visible) return;
+    if (reducedMotion) {
+      translateY.setValue(0);
+      backdropOpacity.setValue(1);
+      return;
+    }
+    translateY.setValue(240);
+    backdropOpacity.setValue(0);
+    Animated.parallel([
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.spring(translateY, {
+        toValue: 0,
+        damping: 24,
+        stiffness: 260,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [backdropOpacity, reducedMotion, translateY, visible]);
+
+  const handleSafeDismiss = useCallback(() => {
+    if (dismissDisabled || isClosing) return;
+    setExpanded(initialSnap === 'expanded');
+    if (reducedMotion) {
+      onClose();
+      return;
+    }
+    setIsClosing(true);
+    const offscreenY = Math.max(360, Dimensions.get('window').height * 0.55);
+    Animated.parallel([
+      Animated.timing(backdropOpacity, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.timing(translateY, {
+        toValue: offscreenY,
+        duration: 160,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      // Do NOT reset translateY to 0 here; Modal closes immediately while still off-screen,
+      // preventing any close -> reopen -> close visual flash.
+      setIsClosing(false);
+      onClose();
+    });
+  }, [backdropOpacity, dismissDisabled, initialSnap, isClosing, onClose, reducedMotion, translateY]);
+
+  const handleDragRelease = useCallback(
+    (dy: number, vy: number, dx: number) => {
+      // Treat tiny tap on the drag handle as an explicit collapse/close step
+      const isTap = Math.abs(dy) < 6 && Math.abs(dx) < 6;
+      if (isTap) {
+        if (expanded) {
+          setExpanded(false);
+        } else {
+          handleSafeDismiss();
+        }
+        return;
+      }
+
+      if (dy < -36 || vy < -0.45) {
+        setExpanded(true);
+        Animated.spring(translateY, {
+          toValue: 0,
+          damping: 22,
+          stiffness: 240,
+          useNativeDriver: true,
+        }).start();
+        return;
+      }
+
+      if (!dismissDisabled && (dy > 52 || vy > 0.45)) {
+        if (expanded && dy < 140 && vy < 0.9) {
+          setExpanded(false);
+          Animated.spring(translateY, {
+            toValue: 0,
+            damping: 22,
+            stiffness: 240,
+            useNativeDriver: true,
+          }).start();
+          return;
+        }
+        handleSafeDismiss();
+        return;
+      }
+
+      Animated.spring(translateY, {
+        toValue: 0,
+        damping: 22,
+        stiffness: 240,
+        useNativeDriver: true,
+      }).start();
+    },
+    [dismissDisabled, expanded, handleSafeDismiss, translateY]
+  );
+
+  const handlePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_evt, g) =>
+          Math.abs(g.dy) > 4 && Math.abs(g.dy) >= Math.abs(g.dx),
+        onPanResponderMove: (_evt, g) => {
+          if (g.dy >= 0) {
+            translateY.setValue(g.dy);
+          } else {
+            translateY.setValue(Math.max(-32, g.dy * 0.35));
+          }
+        },
+        onPanResponderRelease: (_evt, g) => {
+          handleDragRelease(g.dy, g.vy, g.dx);
+        },
+        onPanResponderTerminate: () => {
+          Animated.spring(translateY, {
+            toValue: 0,
+            damping: 22,
+            stiffness: 240,
+            useNativeDriver: true,
+          }).start();
+        },
+      }),
+    [handleDragRelease, translateY]
+  );
+
+  const headerPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, g) =>
+          Math.abs(g.dy) > 5 && Math.abs(g.dy) > Math.abs(g.dx),
+        onPanResponderMove: (_evt, g) => {
+          if (g.dy >= 0) {
+            translateY.setValue(g.dy);
+          } else {
+            translateY.setValue(Math.max(-32, g.dy * 0.35));
+          }
+        },
+        onPanResponderRelease: (_evt, g) => {
+          handleDragRelease(g.dy, g.vy, g.dx);
+        },
+      }),
+    [handleDragRelease, translateY]
+  );
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType={reducedMotion ? 'none' : 'slide'}
-      onRequestClose={onClose}
+      statusBarTranslucent
+      navigationBarTranslucent
+      animationType="none"
+      onRequestClose={handleSafeDismiss}
     >
       <KeyboardAvoidingView
+        accessibilityViewIsModal
         style={styles.sheetOuter}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <Pressable
-          accessibilityLabel="Close bottom sheet"
-          onPress={onClose}
-          style={[styles.backdrop, { backgroundColor: colors.scrim }]}
-        />
-        <View
-          accessibilityViewIsModal
+        <Animated.View
+          style={[
+            styles.backdrop,
+            { backgroundColor: colors.scrim, opacity: backdropOpacity },
+          ]}
+        >
+          <Pressable
+            accessibilityLabel="Close bottom sheet"
+            onPress={handleSafeDismiss}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+        <Animated.View
           style={[
             styles.sheetCard,
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
+              maxHeight: expanded ? '92%' : '80%',
               paddingBottom: Math.max(insets.bottom, SPACING.lg),
+              transform: [{ translateY }],
             },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: colors.border }]} />
-          <View style={styles.sheetHeader}>
+          <View
+            {...handlePanResponder.panHandlers}
+            style={styles.handleHitArea}
+            accessibilityRole="button"
+            accessibilityLabel="Drag handle"
+            accessibilityHint="Tap or swipe down to move bottom, swipe up to expand"
+          >
+            <View style={[styles.handle, { backgroundColor: colors.border }]} />
+          </View>
+          <View {...headerPanResponder.panHandlers} style={styles.sheetHeader}>
             <Text style={[TYPOGRAPHY.h3, { color: colors.foreground }]}>{title}</Text>
             <IconButton
               accessibilityLabel="Close"
               icon={<X size={20} color={colors.muted} />}
-              onPress={onClose}
+              onPress={handleSafeDismiss}
+              disabled={dismissDisabled}
             />
           </View>
           <ScrollView
@@ -182,7 +367,7 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
           >
             {children}
           </ScrollView>
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -235,19 +420,26 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.sm,
-    maxHeight: '90%',
+    width: '100%',
+    maxWidth: CONTENT_MAX_WIDTH + SPACING.lg * 2,
+    alignSelf: 'center',
+  },
+  handleHitArea: {
+    paddingTop: SPACING.xs,
+    paddingBottom: SPACING.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   handle: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
+    width: 44,
+    height: 5,
+    borderRadius: 3,
     alignSelf: 'center',
-    marginBottom: SPACING.sm,
   },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: SPACING.sm,
+    paddingBottom: SPACING.md,
   },
 });

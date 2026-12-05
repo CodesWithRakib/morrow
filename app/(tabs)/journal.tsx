@@ -274,7 +274,7 @@ export default function JournalTimelineScreen() {
             keyboardDismissMode="on-drag"
             contentContainerStyle={[
               styles.listContent,
-              { paddingBottom: Math.max(insets.bottom, 16) + 156 },
+              { paddingBottom: SPACING.lg },
             ]}
             refreshControl={
               <RefreshControl

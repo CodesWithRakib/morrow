@@ -152,7 +152,7 @@ export default function ProjectLibraryScreen() {
             keyboardDismissMode="on-drag"
             contentContainerStyle={{
               paddingHorizontal: SPACING.lg,
-              paddingBottom: Math.max(insets.bottom, 16) + 156,
+              paddingBottom: SPACING.lg,
             }}
             refreshControl={
               <RefreshControl

@@ -41,18 +41,20 @@ export default function TabsLayout() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <Tabs
-        screenOptions={{
-          headerShown: false,
-          tabBarStyle: { display: 'none' },
-          sceneStyle: { backgroundColor: colors.canvas },
-        }}
-      >
-        <Tabs.Screen name="today" options={{ title: 'Today' }} />
-        <Tabs.Screen name="journal" options={{ title: 'Journal' }} />
-        <Tabs.Screen name="reports" options={{ title: 'Reports' }} />
-        <Tabs.Screen name="projects" options={{ title: 'Projects' }} />
-      </Tabs>
+      <View style={{ flex: 1 }}>
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            tabBarStyle: { display: 'none' },
+            sceneStyle: { backgroundColor: colors.canvas },
+          }}
+        >
+          <Tabs.Screen name="today" options={{ title: 'Today' }} />
+          <Tabs.Screen name="journal" options={{ title: 'Journal' }} />
+          <Tabs.Screen name="reports" options={{ title: 'Reports' }} />
+          <Tabs.Screen name="projects" options={{ title: 'Projects' }} />
+        </Tabs>
+      </View>
 
       <FloatingDock
         activeTab={activeTab}

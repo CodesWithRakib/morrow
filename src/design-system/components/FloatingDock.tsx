@@ -15,6 +15,12 @@ import { TYPOGRAPHY } from '@/design-system/tokens/typography';
 
 export type PrimaryTabKey = 'today' | 'journal' | 'reports' | 'projects';
 
+export const FLOATING_DOCK_BAR_HEIGHT = 64;
+
+export function getDockFooterPaddingBottom(bottomInset: number): number {
+  return bottomInset > 0 ? bottomInset + 4 : SPACING.sm;
+}
+
 export interface FloatingDockProps {
   activeTab: PrimaryTabKey;
   onSelectTab: (tab: PrimaryTabKey) => void;
@@ -34,6 +40,7 @@ function TabItem({
   onPress: () => void;
 }) {
   const { colors } = useTheme();
+
   return (
     <Pressable
       onPress={() => {
@@ -47,7 +54,7 @@ function TabItem({
       accessibilityState={{ selected: active }}
       style={({ pressed }) => [
         styles.tabItem,
-        { opacity: pressed ? 0.72 : 1 },
+        { opacity: pressed ? 0.65 : active ? 1 : 0.72 },
       ]}
     >
       {icon}
@@ -57,13 +64,19 @@ function TabItem({
         style={[
           TYPOGRAPHY.micro,
           {
-            color: active ? colors.primaryOlive : colors.muted,
-            fontWeight: active ? '600' : '500',
+            color: active ? colors.foreground : colors.muted,
+            fontWeight: active ? '700' : '500',
           },
         ]}
       >
         {label}
       </Text>
+      <View
+        style={[
+          styles.activeBar,
+          { backgroundColor: active ? colors.primaryOlive : 'transparent' },
+        ]}
+      />
     </Pressable>
   );
 }
@@ -86,10 +99,12 @@ export function FloatingDock({
 
   return (
     <View
-      pointerEvents="box-none"
       style={[
         styles.wrapper,
-        { paddingBottom: Math.max(insets.bottom, SPACING.sm) },
+        {
+          backgroundColor: colors.canvas,
+          paddingBottom: getDockFooterPaddingBottom(insets.bottom),
+        },
       ]}
     >
       {topSlot}
@@ -109,7 +124,8 @@ export function FloatingDock({
           icon={
             <Sun
               size={20}
-              color={activeTab === 'today' ? colors.primaryOlive : colors.muted}
+              strokeWidth={activeTab === 'today' ? 2.4 : 1.65}
+              color={activeTab === 'today' ? colors.foreground : colors.muted}
             />
           }
         />
@@ -120,7 +136,8 @@ export function FloatingDock({
           icon={
             <BookOpen
               size={20}
-              color={activeTab === 'journal' ? colors.primaryOlive : colors.muted}
+              strokeWidth={activeTab === 'journal' ? 2.4 : 1.65}
+              color={activeTab === 'journal' ? colors.foreground : colors.muted}
             />
           }
         />
@@ -148,7 +165,8 @@ export function FloatingDock({
           icon={
             <BarChart2
               size={20}
-              color={activeTab === 'reports' ? colors.primaryOlive : colors.muted}
+              strokeWidth={activeTab === 'reports' ? 2.4 : 1.65}
+              color={activeTab === 'reports' ? colors.foreground : colors.muted}
             />
           }
         />
@@ -159,7 +177,8 @@ export function FloatingDock({
           icon={
             <FolderKanban
               size={20}
-              color={activeTab === 'projects' ? colors.primaryOlive : colors.muted}
+              strokeWidth={activeTab === 'projects' ? 2.4 : 1.65}
+              color={activeTab === 'projects' ? colors.foreground : colors.muted}
             />
           }
         />
@@ -170,17 +189,15 @@ export function FloatingDock({
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+    width: '100%',
     alignItems: 'center',
     paddingHorizontal: SPACING.base,
+    paddingTop: SPACING.xs,
   },
   dock: {
     width: '100%',
     maxWidth: 460,
-    minHeight: 64,
+    minHeight: FLOATING_DOCK_BAR_HEIGHT,
     borderRadius: RADII.pill,
     borderWidth: 1,
     flexDirection: 'row',
@@ -188,11 +205,6 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.sm,
     paddingVertical: 6,
-    elevation: 6,
-    shadowColor: '#191A17',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 12,
   },
   tabItem: {
     flex: 1,
@@ -200,10 +212,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
+    paddingHorizontal: 2,
+  },
+  activeBar: {
+    width: 18,
+    height: 3,
+    borderRadius: 2,
+    marginTop: 1,
   },
   captureBtn: {
-    width: 54,
-    height: 54,
+    width: 52,
+    height: 52,
     borderRadius: RADII.circle,
     borderWidth: 1,
     alignItems: 'center',

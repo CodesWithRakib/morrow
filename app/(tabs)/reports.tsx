@@ -134,7 +134,7 @@ export default function ReportsOverviewScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 16) + 156 },
+          { paddingBottom: SPACING.lg },
         ]}
         refreshControl={
           <RefreshControl

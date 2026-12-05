@@ -4,6 +4,11 @@ import type {
   WorkType,
   WorkingStyle,
 } from '@/domain/entities';
+import {
+  loadTimeFormatPreference,
+  saveTimeFormatPreference,
+} from '@/infrastructure/preferences/devicePreferences';
+import type { TimeFormatPreference } from '@/shared/utils/dates';
 
 export type CaptureMode = 'quick_note' | 'start_timer' | 'manual';
 
@@ -32,6 +37,10 @@ export interface CaptureDraft {
 interface UiState {
   themePreference: ThemePreference;
   setThemePreference: (pref: ThemePreference) => void;
+
+  timeFormatPreference: TimeFormatPreference;
+  setTimeFormatPreference: (pref: TimeFormatPreference) => void;
+  hydrateDevicePreferences: () => Promise<void>;
 
   captureSheetOpen: boolean;
   openCaptureSheet: (mode?: CaptureMode) => void;
@@ -67,6 +76,16 @@ const DEFAULT_ONBOARDING_DRAFT: OnboardingDraft = {
 export const useUiStore = create<UiState>((set) => ({
   themePreference: 'system',
   setThemePreference: (themePreference) => set({ themePreference }),
+
+  timeFormatPreference: 'system',
+  setTimeFormatPreference: (timeFormatPreference) => {
+    set({ timeFormatPreference });
+    void saveTimeFormatPreference(timeFormatPreference);
+  },
+  hydrateDevicePreferences: async () => {
+    const timeFormatPreference = await loadTimeFormatPreference();
+    set({ timeFormatPreference });
+  },
 
   captureSheetOpen: false,
   openCaptureSheet: (mode) =>

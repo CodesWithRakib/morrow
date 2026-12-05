@@ -7,6 +7,7 @@ import { resolveProjectColor } from '@/design-system/tokens/colors';
 import { RADII, SPACING, TOUCH_TARGET } from '@/design-system/tokens/spacing';
 import { TABULAR_NUMS_STYLE, TYPOGRAPHY } from '@/design-system/tokens/typography';
 import type { ActivityWithDetails, ProjectWithStats } from '@/domain/entities';
+import { useUiStore } from '@/features/shared/uiStore';
 import {
   formatDateHeading,
   formatDurationCompact,
@@ -88,10 +89,11 @@ export const ActivityRow = React.memo(function ActivityRow({
   highlightQuery,
 }: ActivityRowProps) {
   const { colors, isDark } = useTheme();
+  const timeFormat = useUiStore((s) => s.timeFormatPreference);
   const projectColor = activity.project
     ? resolveProjectColor(activity.project.color, isDark)
     : null;
-  const timeLabel = formatTimeOfDay(activity.created_at);
+  const timeLabel = formatTimeOfDay(activity.created_at, timeFormat);
   const spokenDuration =
     activity.total_duration_seconds > 0
       ? `, ${formatDurationCompact(activity.total_duration_seconds)}`

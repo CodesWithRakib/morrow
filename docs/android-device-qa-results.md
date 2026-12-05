@@ -154,8 +154,11 @@ Whenever a test case fails or reveals an unexpected UX/data defect:
 **Automated Baseline Note:** Code-level checks (`typecheck`, `lint`, `Jest`, `expo-doctor`) and Expo Go functional tests do **not** replace standalone/EAS Development Build verification.
 
 > [!NOTE]
-> **Post-Expo-Go Code Improvements Logged (2026-12-05 — Physical Re-Verification Required):**
-> Following the initial Expo Go pass, performance, reliability, UX, accessibility, and SQLite v3 migration optimizations were implemented (documented in [`docs/product-improvement-roadmap.md`](./product-improvement-roadmap.md), [`docs/performance-audit.md`](./performance-audit.md), and [`docs/ux-improvements.md`](./ux-improvements.md)). During the upcoming **EAS Development Build (`SESS-02`)** pass, re-verify:
+> **Post-Expo-Go & Post-`d1a5809` UX/UI Code Improvements Logged (2026-12-05 — Physical Re-Verification Required):**
+> Following the initial Expo Go pass (`SESS-01`) and commit `d1a5809`, performance, reliability, UX, notification settings, bottom-navigation, draggable sheet, greeting, auth navigation, and SQLite v3 migration optimizations were implemented (documented in [`docs/product-improvement-roadmap.md`](./product-improvement-roadmap.md), [`docs/performance-audit.md`](./performance-audit.md), and [`docs/ux-improvements.md`](./ux-improvements.md)). Because `package.json`, `app.config.ts`, and `eas.json` did not change, **no new EAS Development Build is required**—load these JS/TS changes via `npm run start:dev-client` on `com.morrow.app.dev`. During the upcoming **EAS Development Build (`SESS-02`)** pass, physically re-verify:
+> - Notification tray status clarity, `Send test notification`, zero `ON → OFF → ON` switch flicker, `12h`/`24h` time format persistence, live timezone display (`Asia/Dhaka (UTC+06:00)`), & Android TimePicker (`QA-NOTIF-01`)
+> - `FloatingDock` active tab pill visibility, zero behind/below dock content bleed, non-excessive bottom spacing (`MiniTimerBar` on & off), personalized Today greeting, & draggable snap/dismiss `BottomSheet` (`QA-UI-01`)
+> - `"I already have an account"` opening Login directly (`Welcome back`) with `"Don’t have an account? Sign up"` (`QA-AUTH-02`)
 > - Persistent `MiniTimerBar` across non-Today tabs + isolated `ActiveTimerLiveClock` (`QA-TIMER-01`)
 > - SQLite v3 migration upgrade & `PRAGMA foreign_keys = ON` + `WAL` mode (`QA-SYNC-01`, `QA-CORE-01`)
-> - `DailyReflection` autosave without focus loss (`QA-CORE-05`), `Reports` Saved Archive, `Search` `FlatList`, and scrollable `BottomSheet` keyboard clearance (`QA-UI-01`).
+> - `DailyReflection` autosave without focus loss (`QA-CORE-05`), `Reports` Saved Archive, `Search` `FlatList`, and draggable `BottomSheet` keyboard clearance (`QA-UI-01`).

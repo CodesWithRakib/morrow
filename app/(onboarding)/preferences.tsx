@@ -64,7 +64,7 @@ export default function WorkPreferencesScreen() {
         }
         router.push('/(onboarding)/first-project');
       } else {
-        router.push('/(auth)/auth');
+        router.push({ pathname: '/(auth)/auth', params: { mode: 'signup' } });
       }
     } catch (e) {
       showToast({
@@ -79,7 +79,13 @@ export default function WorkPreferencesScreen() {
       <ScreenHeader
         rightSlot={
           <Pressable
-            onPress={() => router.push(user ? '/(onboarding)/first-project' : '/(auth)/auth')}
+            onPress={() =>
+              router.push(
+                user
+                  ? '/(onboarding)/first-project'
+                  : { pathname: '/(auth)/auth', params: { mode: 'signup' } }
+              )
+            }
             accessibilityRole="button"
             accessibilityLabel="Skip work preferences"
             style={styles.skipBtn}

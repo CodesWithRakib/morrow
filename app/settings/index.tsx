@@ -28,6 +28,10 @@ import { exportAndShareUserData } from '@/infrastructure/export/dataExporter';
 import { searchAndSyncRepository } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
 import { profileRepository } from '@/infrastructure/sqlite/repositories/profileRepository';
 import { syncEngine } from '@/infrastructure/sync/syncEngine';
+import {
+  detectDeviceUses24Hour,
+  type TimeFormatPreference,
+} from '@/shared/utils/dates';
 
 function SettingsRow({
   icon,
@@ -96,6 +100,8 @@ export default function ProfileSettingsScreen() {
     signOut,
   } = useAuth();
   const showToast = useUiStore((s) => s.showToast);
+  const timeFormat = useUiStore((s) => s.timeFormatPreference);
+  const setTimeFormat = useUiStore((s) => s.setTimeFormatPreference);
 
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(profile?.display_name ?? '');
@@ -329,9 +335,40 @@ export default function ProfileSettingsScreen() {
         <SettingsRow
           icon={<Bell size={20} color={colors.clayAccent} />}
           title="Notifications"
-          subtitle="Daily check-ins, pending reminders & quiet hours"
+          subtitle="Android tray reminders, test delivery & quiet hours"
           onPress={() => router.push('/settings/notifications')}
         />
+        <View
+          style={[
+            styles.accountCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <View style={{ gap: 2 }}>
+            <Text style={[TYPOGRAPHY.body, { color: colors.foreground, fontWeight: '600' }]}>
+              Time display format
+            </Text>
+            <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>
+              Applies across activity timestamps, reminders & time pickers
+            </Text>
+          </View>
+          <View style={styles.chipWrap}>
+            {(
+              [
+                { label: `System (${detectDeviceUses24Hour() ? '24h' : '12h'})`, val: 'system' },
+                { label: '12-hour (AM/PM)', val: '12h' },
+                { label: '24-hour', val: '24h' },
+              ] as { label: string; val: TimeFormatPreference }[]
+            ).map((opt) => (
+              <FilterChip
+                key={opt.val}
+                label={opt.label}
+                selected={timeFormat === opt.val}
+                onPress={() => setTimeFormat(opt.val)}
+              />
+            ))}
+          </View>
+        </View>
 
         <SectionHeading title="Data & Privacy" />
         <SettingsRow

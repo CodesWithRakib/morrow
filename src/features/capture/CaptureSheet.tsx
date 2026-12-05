@@ -171,7 +171,12 @@ export function CaptureSheet() {
   const activeTimer = activeTimerQuery.data;
 
   return (
-    <BottomSheet visible={open} onClose={close} title="Capture a moment.">
+    <BottomSheet
+      visible={open}
+      onClose={close}
+      title="Capture a moment."
+      dismissDisabled={submitting}
+    >
       <View style={styles.content}>
         {/* Mode Switcher */}
         <View style={[styles.modeBar, { backgroundColor: colors.secondarySurface }]}>

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, Eye, EyeOff } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
@@ -32,12 +32,25 @@ import { reminderRepository } from '@/infrastructure/sqlite/repositories/notesAn
 
 export default function AuthScreen() {
   const router = useRouter();
+  const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
   const { colors } = useTheme();
   const { refreshSession } = useAuth();
   const onboardingDraft = useUiStore((s) => s.onboardingDraft);
   const showToast = useUiStore((s) => s.showToast);
 
-  const [mode, setMode] = useState<'signin' | 'signup'>('signup');
+  const resolvedParamMode: 'signin' | 'signup' =
+    modeParam === 'signup' ? 'signup' : 'signin';
+  const [modeOverride, setModeOverride] = useState<{
+    param: 'signin' | 'signup';
+    mode: 'signin' | 'signup';
+  } | null>(null);
+  const mode: 'signin' | 'signup' =
+    modeOverride && modeOverride.param === resolvedParamMode
+      ? modeOverride.mode
+      : resolvedParamMode;
+  const setMode = (nextMode: 'signin' | 'signup') => {
+    setModeOverride({ param: resolvedParamMode, mode: nextMode });
+  };
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
@@ -167,58 +180,6 @@ export default function AuthScreen() {
               : 'Sign in to continue tracking and reviewing your work.'
           }
         />
-
-        {/* Mode Switcher */}
-        <View style={[styles.segmented, { backgroundColor: colors.secondarySurface }]}>
-          <Pressable
-            onPress={() => {
-              setServerError(null);
-              setMode('signup');
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: mode === 'signup' }}
-            style={[
-              styles.segTab,
-              mode === 'signup' && { backgroundColor: colors.surface },
-            ]}
-          >
-            <Text
-              style={[
-                TYPOGRAPHY.body,
-                {
-                  color: mode === 'signup' ? colors.foreground : colors.muted,
-                  fontWeight: '600',
-                },
-              ]}
-            >
-              Create Account
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setServerError(null);
-              setMode('signin');
-            }}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: mode === 'signin' }}
-            style={[
-              styles.segTab,
-              mode === 'signin' && { backgroundColor: colors.surface },
-            ]}
-          >
-            <Text
-              style={[
-                TYPOGRAPHY.body,
-                {
-                  color: mode === 'signin' ? colors.foreground : colors.muted,
-                  fontWeight: '600',
-                },
-              ]}
-            >
-              Sign In
-            </Text>
-          </Pressable>
-        </View>
 
         {verificationNotice ? (
           <View
@@ -424,6 +385,24 @@ export default function AuthScreen() {
               loading={submitting}
               onPress={handleSignup}
             />
+
+            <Pressable
+              onPress={() => {
+                setServerError(null);
+                setVerificationNotice(null);
+                setMode('signin');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Already have an account? Sign in"
+              style={styles.modeSwitchLink}
+            >
+              <Text style={[TYPOGRAPHY.body, { color: colors.muted }]}>
+                Already have an account?{' '}
+                <Text style={{ color: colors.primaryOlive, fontWeight: '600' }}>
+                  Sign in
+                </Text>
+              </Text>
+            </Pressable>
           </View>
         ) : (
           <View style={styles.form}>
@@ -485,6 +464,24 @@ export default function AuthScreen() {
               loading={submitting}
               onPress={handleLogin}
             />
+
+            <Pressable
+              onPress={() => {
+                setServerError(null);
+                setVerificationNotice(null);
+                setMode('signup');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Don't have an account? Sign up"
+              style={styles.modeSwitchLink}
+            >
+              <Text style={[TYPOGRAPHY.body, { color: colors.muted }]}>
+                Don’t have an account?{' '}
+                <Text style={{ color: colors.primaryOlive, fontWeight: '600' }}>
+                  Sign up
+                </Text>
+              </Text>
+            </Pressable>
           </View>
         )}
 
@@ -530,16 +527,8 @@ const styles = StyleSheet.create({
     gap: SPACING.lg,
     paddingTop: SPACING.sm,
   },
-  segmented: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: RADII.pill,
-    gap: 4,
-  },
-  segTab: {
-    flex: 1,
-    minHeight: 42,
-    borderRadius: RADII.pill,
+  modeSwitchLink: {
+    minHeight: TOUCH_TARGET.minHeight,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -30,6 +30,7 @@ export default function ActivityDetailScreen() {
   const { colors, isDark } = useTheme();
   const { user, triggerSync } = useAuth();
   const showToast = useUiStore((s) => s.showToast);
+  const timeFormat = useUiStore((s) => s.timeFormatPreference);
 
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -270,7 +271,7 @@ export default function ActivityDetailScreen() {
                     </Text>
                     <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>
                       {s.started_at && s.ended_at
-                        ? `${formatTimeOfDay(s.started_at)} – ${formatTimeOfDay(s.ended_at)}`
+                        ? `${formatTimeOfDay(s.started_at, timeFormat)} – ${formatTimeOfDay(s.ended_at, timeFormat)}`
                         : 'Duration-only log'}
                     </Text>
                   </View>

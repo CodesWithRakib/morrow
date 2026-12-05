@@ -49,7 +49,7 @@ import { timerRepository } from '@/infrastructure/sqlite/repositories/timerRepos
 import {
   formatDurationCompact,
   formatFullDate,
-  getTimeGreeting,
+  formatPersonalizedGreeting,
   toLocalDateString,
 } from '@/shared/utils/dates';
 
@@ -196,7 +196,7 @@ export default function TodayScreen() {
           {formatFullDate(todayStr)}
         </Text>
         <Text accessibilityRole="header" style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>
-          {getTimeGreeting()}
+          {formatPersonalizedGreeting(profile?.display_name ?? user?.displayName)}
         </Text>
         <Text style={[TYPOGRAPHY.body, { color: colors.muted }]}>
           Your work, one moment at a time.
@@ -406,7 +406,7 @@ export default function TodayScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 16) + 104 },
+          { paddingBottom: SPACING.lg },
         ]}
         refreshControl={
           <RefreshControl
