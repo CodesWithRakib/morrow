@@ -1,8 +1,8 @@
 import NetInfo from '@react-native-community/netinfo';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import type { Profile } from '@/domain/entities';
+import type { Profile, SyncEntityType } from '@/domain/entities';
 import { useUiStore } from '@/features/shared/uiStore';
 import { authService, type AuthSessionUser } from '@/infrastructure/auth/authSession';
 import { searchAndSyncRepository } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
@@ -36,6 +36,19 @@ const AuthContext = createContext<AuthContextValue>({
   signOut: async () => undefined,
 });
 
+function isSameAuthUser(a: AuthSessionUser | null, b: AuthSessionUser | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.email === b.email &&
+    a.displayName === b.displayName &&
+    a.mode === b.mode
+  );
+}
+
+const SYNC_COOLDOWN_MS = 1500;
+
 export function AuthAndSyncProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const setThemePreference = useUiStore((s) => s.setThemePreference);
@@ -47,22 +60,36 @@ export function AuthAndSyncProvider({ children }: { children: React.ReactNode })
   const [pendingOutboxCount, setPendingOutboxCount] = useState(0);
   const [conflictCount, setConflictCount] = useState(0);
 
+  const mountedRef = useRef(true);
+  const lastSyncAttemptAtRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const refreshSession = useCallback(async () => {
     const restored = await authService.restoreSession();
-    setUser(restored);
+    if (!mountedRef.current) return;
+    setUser((prev) => (isSameAuthUser(prev, restored) ? prev : restored));
     setIsReady(true);
   }, []);
 
   useEffect(() => {
     let active = true;
     void authService.restoreSession().then((restored) => {
-      if (!active) return;
-      setUser(restored);
+      if (!active || !mountedRef.current) return;
+      setUser((prev) => (isSameAuthUser(prev, restored) ? prev : restored));
       setIsReady(true);
     });
     const supabase = getSupabaseClient();
     if (!supabase) return () => { active = false; };
-    const { data: sub } = supabase.auth.onAuthStateChange(() => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') {
+        return;
+      }
       void refreshSession();
     });
     return () => {
@@ -83,11 +110,51 @@ export function AuthAndSyncProvider({ children }: { children: React.ReactNode })
     }
   }, [profileQuery.data?.theme_preference, setThemePreference]);
 
+  const invalidateForEntities = useCallback(
+    (entities: SyncEntityType[] | undefined, targetUserId: string) => {
+      if (!entities || entities.length === 0) return;
+      const set = new Set(entities);
+      if (set.has('profiles')) {
+        void queryClient.invalidateQueries({ queryKey: ['profile', targetUserId] });
+      }
+      if (set.has('projects')) {
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+        void queryClient.invalidateQueries({ queryKey: ['reports'] });
+      }
+      if (set.has('activities') || set.has('time_sessions')) {
+        void queryClient.invalidateQueries({ queryKey: ['activities'] });
+        void queryClient.invalidateQueries({ queryKey: ['today'] });
+        void queryClient.invalidateQueries({ queryKey: ['activeTimer'] });
+        void queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
+        void queryClient.invalidateQueries({ queryKey: ['reports'] });
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      }
+      if (set.has('daily_notes')) {
+        void queryClient.invalidateQueries({ queryKey: ['dailyNote'] });
+        void queryClient.invalidateQueries({ queryKey: ['reports'] });
+      }
+      if (set.has('saved_reports')) {
+        void queryClient.invalidateQueries({ queryKey: ['savedReports'] });
+      }
+      if (set.has('reminders')) {
+        void queryClient.invalidateQueries({ queryKey: ['reminders'] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['syncConflicts', targetUserId] });
+    },
+    [queryClient]
+  );
+
+  const userId = user?.id;
+  const userMode = user?.mode;
+
   const triggerSync = useCallback(async (): Promise<SyncRunResult | null> => {
-    if (!user?.id) return null;
+    if (!userId) return null;
+    lastSyncAttemptAtRef.current = Date.now();
     setSyncStatus('syncing');
-    const result = await syncEngine.syncNow(user.id);
-    const conflicts = await searchAndSyncRepository.listConflicts(user.id);
+    const result = await syncEngine.syncNow(userId);
+    const conflicts = await searchAndSyncRepository.listConflicts(userId);
+    if (!mountedRef.current) return result;
+
     setPendingOutboxCount(result.pendingCount);
     setConflictCount(conflicts.length);
 
@@ -95,70 +162,93 @@ export function AuthAndSyncProvider({ children }: { children: React.ReactNode })
       setSyncStatus('conflict');
     } else if (result.status === 'offline' || result.status === 'error') {
       setSyncStatus('offline');
-    } else if (result.status === 'local_only' || user.mode === 'local') {
+    } else if (result.status === 'local_only' || userMode === 'local') {
       setSyncStatus('local_only');
     } else {
       setSyncStatus('synced');
     }
 
-    if (result.pulledCount > 0) {
-      queryClient.invalidateQueries();
+    if (result.pulledCount > 0 || result.conflictCount > 0) {
+      invalidateForEntities(result.changedEntities, userId);
     }
     return result;
-  }, [user, queryClient]);
+  }, [userId, userMode, invalidateForEntities]);
 
   useEffect(() => {
-    if (!user?.id) return;
-    const t = setTimeout(() => {
+    if (!userId) return;
+    let prevConnected: boolean | null = null;
+
+    const initialTimer = setTimeout(() => {
       void triggerSync();
     }, 0);
 
     const unsubNet = NetInfo.addEventListener((state) => {
-      if (state.isConnected) {
-        void triggerSync();
-      } else {
+      const connected = Boolean(state.isConnected);
+      const transitionedToOnline = prevConnected === false && connected;
+      prevConnected = connected;
+
+      if (!connected) {
         setSyncStatus('offline');
+        return;
+      }
+      const elapsedSinceLast = Date.now() - lastSyncAttemptAtRef.current;
+      if (transitionedToOnline || elapsedSinceLast > SYNC_COOLDOWN_MS) {
+        void triggerSync();
       }
     });
 
     const appSub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') {
+      if (next === 'active' && Date.now() - lastSyncAttemptAtRef.current > SYNC_COOLDOWN_MS) {
         void triggerSync();
       }
     });
 
     return () => {
-      clearTimeout(t);
+      clearTimeout(initialTimer);
       unsubNet();
       appSub.remove();
     };
-  }, [user?.id, triggerSync]);
+  }, [userId, triggerSync]);
 
   const signOut = useCallback(async () => {
     await authService.signOut();
+    if (!mountedRef.current) return;
     setUser(null);
+    setPendingOutboxCount(0);
+    setConflictCount(0);
+    setSyncStatus('local_only');
     useUiStore.getState().resetOnSignOut();
     queryClient.clear();
   }, [queryClient]);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        isReady,
-        user,
-        profile: profileQuery.data ?? null,
-        profileLoading: Boolean(user?.id) && profileQuery.isLoading,
-        syncStatus,
-        pendingOutboxCount,
-        conflictCount,
-        refreshSession,
-        triggerSync,
-        signOut,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const contextValue = useMemo<AuthContextValue>(
+    () => ({
+      isReady,
+      user,
+      profile: profileQuery.data ?? null,
+      profileLoading: Boolean(user?.id) && profileQuery.isLoading,
+      syncStatus,
+      pendingOutboxCount,
+      conflictCount,
+      refreshSession,
+      triggerSync,
+      signOut,
+    }),
+    [
+      isReady,
+      user,
+      profileQuery.data,
+      profileQuery.isLoading,
+      syncStatus,
+      pendingOutboxCount,
+      conflictCount,
+      refreshSession,
+      triggerSync,
+      signOut,
+    ]
   );
+
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

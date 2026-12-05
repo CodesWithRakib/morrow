@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ArrowDownUp, CalendarDays, Search } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import { ArrowDownUp, CalendarDays, Search, X } from 'lucide-react-native';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   FlatList,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -27,12 +28,13 @@ import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { resolveProjectColor } from '@/design-system/tokens/colors';
 import { CONTENT_MAX_WIDTH, SPACING } from '@/design-system/tokens/spacing';
 import { TYPOGRAPHY } from '@/design-system/tokens/typography';
-import type { ActivityWithDetails } from '@/domain/entities';
+import type { ActivityStatus, ActivityWithDetails } from '@/domain/entities';
 import { calculateNonOverlappingTrackedSeconds } from '@/domain/services/intervals';
 import { useAuth } from '@/features/shared/useAuthAndSync';
 import { useUiStore } from '@/features/shared/uiStore';
 import { activityRepository } from '@/infrastructure/sqlite/repositories/activityRepository';
 import { projectRepository } from '@/infrastructure/sqlite/repositories/projectRepository';
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 import { toLocalDateString } from '@/shared/utils/dates';
 
 type TimelineRow =
@@ -47,10 +49,22 @@ export default function JournalTimelineScreen() {
   const openCaptureSheet = useUiStore((s) => s.openCaptureSheet);
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 180);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<ActivityStatus | 'all'>('all');
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [limit, setLimit] = useState(30);
   const [refreshing, setRefreshing] = useState(false);
+
+  const handleSearchChange = useCallback((text: string) => {
+    setSearch(text);
+    setLimit(30);
+  }, []);
+
+  const handleToggleSort = useCallback(() => {
+    setSort((s) => (s === 'newest' ? 'oldest' : 'newest'));
+    setLimit(30);
+  }, []);
 
   const projectsQuery = useQuery({
     queryKey: ['projects', user?.id, 'all'],
@@ -59,12 +73,22 @@ export default function JournalTimelineScreen() {
   });
 
   const timelineQuery = useQuery({
-    queryKey: ['activities', 'timeline', user?.id, search, selectedProjectId, sort, limit],
+    queryKey: [
+      'activities',
+      'timeline',
+      user?.id,
+      debouncedSearch,
+      selectedProjectId,
+      statusFilter,
+      sort,
+      limit,
+    ],
     enabled: Boolean(user?.id),
     queryFn: () =>
       activityRepository.listTimeline(user!.id, {
-        search,
+        search: debouncedSearch,
         projectId: selectedProjectId,
+        status: statusFilter,
         sort,
         limit,
         offset: 0,
@@ -97,7 +121,7 @@ export default function JournalTimelineScreen() {
     return out;
   }, [timelineQuery.data]);
 
-  const onRefresh = async () => {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
       await triggerSync();
@@ -105,22 +129,41 @@ export default function JournalTimelineScreen() {
     } finally {
       setRefreshing(false);
     }
-  };
+  }, [triggerSync, timelineQuery]);
 
   const todayStr = toLocalDateString();
-  const hasFilters = Boolean(search.trim() || selectedProjectId);
+  const hasFilters = Boolean(search.trim() || selectedProjectId || statusFilter !== 'all');
+
+  const keyExtractor = useCallback((item: TimelineRow) => item.key, []);
+
+  const renderRow = useCallback(
+    ({ item }: { item: TimelineRow }) =>
+      item.type === 'header' ? (
+        <DateHeader date={item.date} totalSeconds={item.totalSeconds} todayStr={todayStr} />
+      ) : (
+        <ActivityRow
+          activity={item.activity}
+          showDivider={!item.isLastInGroup}
+          highlightQuery={debouncedSearch}
+          onPress={() => router.push(`/activity/${item.activity.id}`)}
+        />
+      ),
+    [debouncedSearch, router, todayStr]
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <View style={styles.centerWrap}>
         <View style={styles.headerBar}>
-          <Text style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>Journal</Text>
+          <Text accessibilityRole="header" style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>
+            Journal
+          </Text>
           <View style={styles.headerActions}>
             <IconButton
               accessibilityLabel={`Sort order: ${sort}`}
               variant="surface"
               icon={<ArrowDownUp size={19} color={colors.foreground} />}
-              onPress={() => setSort((s) => (s === 'newest' ? 'oldest' : 'newest'))}
+              onPress={handleToggleSort}
             />
             <IconButton
               accessibilityLabel="Open calendar view"
@@ -141,8 +184,17 @@ export default function JournalTimelineScreen() {
           <TextField
             placeholder="Filter journal entries..."
             value={search}
-            onChangeText={setSearch}
+            onChangeText={handleSearchChange}
             returnKeyType="search"
+            rightElement={
+              search ? (
+                <IconButton
+                  accessibilityLabel="Clear journal filter"
+                  icon={<X size={18} color={colors.muted} />}
+                  onPress={() => handleSearchChange('')}
+                />
+              ) : null
+            }
           />
 
           <ScrollView
@@ -151,9 +203,36 @@ export default function JournalTimelineScreen() {
             contentContainerStyle={styles.filterRow}
           >
             <FilterChip
+              label="All statuses"
+              selected={statusFilter === 'all'}
+              onPress={() => {
+                setStatusFilter('all');
+                setLimit(30);
+              }}
+            />
+            <FilterChip
+              label="Completed"
+              selected={statusFilter === 'completed'}
+              onPress={() => {
+                setStatusFilter((cur) => (cur === 'completed' ? 'all' : 'completed'));
+                setLimit(30);
+              }}
+            />
+            <FilterChip
+              label="In progress"
+              selected={statusFilter === 'in_progress'}
+              onPress={() => {
+                setStatusFilter((cur) => (cur === 'in_progress' ? 'all' : 'in_progress'));
+                setLimit(30);
+              }}
+            />
+            <FilterChip
               label="All projects"
               selected={selectedProjectId === null}
-              onPress={() => setSelectedProjectId(null)}
+              onPress={() => {
+                setSelectedProjectId(null);
+                setLimit(30);
+              }}
             />
             {(projectsQuery.data ?? []).map((p) => (
               <FilterChip
@@ -161,9 +240,10 @@ export default function JournalTimelineScreen() {
                 label={p.name}
                 selected={selectedProjectId === p.id}
                 dotColor={resolveProjectColor(p.color, isDark)}
-                onPress={() =>
-                  setSelectedProjectId((cur) => (cur === p.id ? null : p.id))
-                }
+                onPress={() => {
+                  setSelectedProjectId((cur) => (cur === p.id ? null : p.id));
+                  setLimit(30);
+                }}
               />
             ))}
           </ScrollView>
@@ -183,10 +263,17 @@ export default function JournalTimelineScreen() {
         ) : (
           <FlatList
             data={rows}
-            keyExtractor={(item) => item.key}
+            keyExtractor={keyExtractor}
+            renderItem={renderRow}
+            initialNumToRender={16}
+            maxToRenderPerBatch={12}
+            windowSize={6}
+            removeClippedSubviews={Platform.OS === 'android'}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             contentContainerStyle={[
               styles.listContent,
-              { paddingBottom: Math.max(insets.bottom, 16) + 104 },
+              { paddingBottom: Math.max(insets.bottom, 16) + 156 },
             ]}
             refreshControl={
               <RefreshControl
@@ -194,22 +281,6 @@ export default function JournalTimelineScreen() {
                 onRefresh={onRefresh}
                 tintColor={colors.primaryOlive}
               />
-            }
-            renderItem={({ item }) =>
-              item.type === 'header' ? (
-                <DateHeader
-                  date={item.date}
-                  totalSeconds={item.totalSeconds}
-                  todayStr={todayStr}
-                />
-              ) : (
-                <ActivityRow
-                  activity={item.activity}
-                  showDivider={!item.isLastInGroup}
-                  highlightQuery={search}
-                  onPress={() => router.push(`/activity/${item.activity.id}`)}
-                />
-              )
             }
             ListEmptyComponent={
               <EmptyState
@@ -225,6 +296,7 @@ export default function JournalTimelineScreen() {
                   if (hasFilters) {
                     setSearch('');
                     setSelectedProjectId(null);
+                    setStatusFilter('all');
                   } else {
                     openCaptureSheet('quick_note');
                   }

@@ -3,8 +3,8 @@ import { useRouter } from 'expo-router';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { IconButton, SecondaryButton } from '@/design-system/components/Buttons';
-import { EmptyState, LoadingSkeleton } from '@/design-system/components/Feedback';
+import { FilterChip, IconButton, SecondaryButton } from '@/design-system/components/Buttons';
+import { EmptyState, ErrorState, LoadingSkeleton } from '@/design-system/components/Feedback';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { ActivityRow } from '@/design-system/components/Lists';
 import { SectionHeading } from '@/design-system/components/Typography';
@@ -72,9 +72,33 @@ export default function CalendarViewScreen() {
 
   return (
     <ScreenContainer>
-      <ScreenHeader title="Calendar" />
+      <ScreenHeader
+        title="Calendar"
+        rightSlot={
+          selectedDate !== todayStr ||
+          cursorYear !== today.getFullYear() ||
+          cursorMonth !== today.getMonth() ? (
+            <FilterChip
+              label="Today"
+              selected={false}
+              onPress={() => {
+                const now = new Date();
+                setCursorYear(now.getFullYear());
+                setCursorMonth(now.getMonth());
+                setSelectedDate(toLocalDateString(now));
+              }}
+            />
+          ) : null
+        }
+      />
 
       <View style={styles.content}>
+        {monthCountsQuery.isError ? (
+          <ErrorState
+            message="Could not load calendar indicators."
+            onRetry={() => monthCountsQuery.refetch()}
+          />
+        ) : null}
         <View style={styles.monthHeader}>
           <IconButton
             accessibilityLabel="Previous month"
@@ -184,18 +208,30 @@ export default function CalendarViewScreen() {
                     params: { prefillDate: selectedDate },
                   })
                 }
-                style={{ minHeight: 36, paddingHorizontal: 12, paddingVertical: 6 }}
+                style={{ minHeight: 40, paddingHorizontal: 12, paddingVertical: 6 }}
               />
             }
           />
 
           {dayActivitiesQuery.isLoading ? (
             <LoadingSkeleton lines={2} />
+          ) : dayActivitiesQuery.isError ? (
+            <ErrorState
+              message="Could not load entries for this date."
+              onRetry={() => dayActivitiesQuery.refetch()}
+            />
           ) : dayActivities.length === 0 ? (
             <EmptyState
               illustration="empty-journal"
               title="No entries on this day"
               description="Empty dates stay selectable so you can always review or log past work."
+              actionLabel="Log work for this date"
+              onAction={() =>
+                router.push({
+                  pathname: '/activity/manual',
+                  params: { prefillDate: selectedDate },
+                })
+              }
             />
           ) : (
             <View>

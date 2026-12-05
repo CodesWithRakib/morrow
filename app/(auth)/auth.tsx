@@ -22,6 +22,10 @@ import {
 import { useAuth } from '@/features/shared/useAuthAndSync';
 import { useUiStore } from '@/features/shared/uiStore';
 import { authService } from '@/infrastructure/auth/authSession';
+import {
+  requestNotificationPermissionContextually,
+  syncReminderSchedules,
+} from '@/infrastructure/notifications/notificationScheduler';
 import { AppError } from '@/shared/types/errors';
 import { profileRepository } from '@/infrastructure/sqlite/repositories/profileRepository';
 import { reminderRepository } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
@@ -67,7 +71,11 @@ export default function AuthScreen() {
       daily_target_minutes: onboardingDraft.dailyTargetMinutes,
     });
     if (onboardingDraft.dailyReminderEnabled) {
-      await reminderRepository.upsert(userId, 'daily_log', { enabled: true });
+      const saved = await reminderRepository.upsert(userId, 'daily_log', { enabled: true });
+      const perm = await requestNotificationPermissionContextually().catch(() => 'denied' as const);
+      if (perm === 'granted') {
+        await syncReminderSchedules([saved]).catch(() => undefined);
+      }
     }
   };
 
@@ -331,28 +339,31 @@ export default function AuthScreen() {
             {/* Inline Password Requirements */}
             <View style={styles.pwdHints}>
               <Text
+                accessibilityLabel={`8 or more characters: ${pwdValue.length >= 8 ? 'met' : 'not met'}`}
                 style={[
                   TYPOGRAPHY.micro,
                   { color: pwdValue.length >= 8 ? colors.success : colors.muted },
                 ]}
               >
-                • 8+ characters
+                {pwdValue.length >= 8 ? '✓' : '○'} 8+ characters
               </Text>
               <Text
+                accessibilityLabel={`At least one letter: ${/[A-Za-z]/.test(pwdValue) ? 'met' : 'not met'}`}
                 style={[
                   TYPOGRAPHY.micro,
                   { color: /[A-Za-z]/.test(pwdValue) ? colors.success : colors.muted },
                 ]}
               >
-                • Letter
+                {/[A-Za-z]/.test(pwdValue) ? '✓' : '○'} Letter
               </Text>
               <Text
+                accessibilityLabel={`At least one number: ${/\d/.test(pwdValue) ? 'met' : 'not met'}`}
                 style={[
                   TYPOGRAPHY.micro,
                   { color: /\d/.test(pwdValue) ? colors.success : colors.muted },
                 ]}
               >
-                • Number
+                {/\d/.test(pwdValue) ? '✓' : '○'} Number
               </Text>
             </View>
 
@@ -482,8 +493,8 @@ export default function AuthScreen() {
             label="Continue with Google"
             onPress={() =>
               showToast({
-                message: 'Opening Google authentication...',
-                tone: 'default',
+                message: 'Google OAuth requires native client setup. Use email & password or Offline Workspace.',
+                tone: 'warning',
               })
             }
           />

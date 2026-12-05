@@ -18,7 +18,7 @@ import {
   LoadingSkeleton,
 } from '@/design-system/components/Feedback';
 import { ReportSection } from '@/design-system/components/Lists';
-import { StatDisplay } from '@/design-system/components/Typography';
+import { SectionHeading, StatDisplay } from '@/design-system/components/Typography';
 import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { resolveProjectColor } from '@/design-system/tokens/colors';
 import { CONTENT_MAX_WIDTH, RADII, SPACING } from '@/design-system/tokens/spacing';
@@ -26,7 +26,10 @@ import { TABULAR_NUMS_STYLE, TYPOGRAPHY } from '@/design-system/tokens/typograph
 import { buildPeriodReport } from '@/domain/services/reportGenerator';
 import { useAuth } from '@/features/shared/useAuthAndSync';
 import { activityRepository } from '@/infrastructure/sqlite/repositories/activityRepository';
-import { dailyNoteRepository } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
+import {
+  dailyNoteRepository,
+  savedReportRepository,
+} from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
 import { projectRepository } from '@/infrastructure/sqlite/repositories/projectRepository';
 import {
   addDays,
@@ -47,10 +50,23 @@ export default function ReportsOverviewScreen() {
   const weekStartsOn = profile?.week_starts_on ?? 1;
 
   const [period, setPeriod] = useState<PeriodOption>('this_week');
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
-    initialProjectId || null
-  );
+  const [projectSelection, setProjectSelection] = useState<{
+    param: string | undefined;
+    projectId: string | null;
+  } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+
+  const selectedProjectId =
+    projectSelection && projectSelection.param === initialProjectId
+      ? projectSelection.projectId
+      : initialProjectId || null;
+
+  const setSelectedProjectId = (
+    updater: string | null | ((cur: string | null) => string | null)
+  ) => {
+    const next = typeof updater === 'function' ? updater(selectedProjectId) : updater;
+    setProjectSelection({ param: initialProjectId, projectId: next });
+  };
 
   const todayStr = toLocalDateString();
   const { startDate, endDate } = useMemo(() => {
@@ -64,6 +80,12 @@ export default function ReportsOverviewScreen() {
     }
     return { startDate: addDays(todayStr, -29), endDate: todayStr };
   }, [period, todayStr, weekStartsOn]);
+
+  const savedReportsQuery = useQuery({
+    queryKey: ['savedReports', user?.id],
+    enabled: Boolean(user?.id),
+    queryFn: () => savedReportRepository.listAll(user!.id),
+  });
 
   const dataQuery = useQuery({
     queryKey: ['reports', 'source', user?.id],
@@ -87,7 +109,7 @@ export default function ReportsOverviewScreen() {
     setRefreshing(true);
     try {
       await triggerSync();
-      await dataQuery.refetch();
+      await Promise.all([dataQuery.refetch(), savedReportsQuery.refetch()]);
     } finally {
       setRefreshing(false);
     }
@@ -112,7 +134,7 @@ export default function ReportsOverviewScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 16) + 104 },
+          { paddingBottom: Math.max(insets.bottom, 16) + 156 },
         ]}
         refreshControl={
           <RefreshControl
@@ -124,7 +146,9 @@ export default function ReportsOverviewScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.container}>
-          <Text style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>Reports</Text>
+          <Text accessibilityRole="header" style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>
+            Reports
+          </Text>
 
           {/* Period Selector */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
@@ -172,6 +196,7 @@ export default function ReportsOverviewScreen() {
             <Pressable
               onPress={() => router.push('/reports/daily')}
               accessibilityRole="button"
+              accessibilityLabel="Open Daily Report"
               style={[
                 styles.shortcutCard,
                 { backgroundColor: colors.surface, borderColor: colors.border },
@@ -187,6 +212,7 @@ export default function ReportsOverviewScreen() {
             <Pressable
               onPress={() => router.push('/reports/weekly')}
               accessibilityRole="button"
+              accessibilityLabel="Open Weekly Report"
               style={[
                 styles.shortcutCard,
                 { backgroundColor: colors.surface, borderColor: colors.border },
@@ -212,6 +238,8 @@ export default function ReportsOverviewScreen() {
               illustration="empty-reports"
               title="No recorded activity in this window"
               description="Morrow builds reports strictly from recorded work—never fabricated trends."
+              actionLabel="Log past work"
+              onAction={() => router.push('/activity/manual')}
             />
           ) : (
             <>
@@ -327,6 +355,55 @@ export default function ReportsOverviewScreen() {
               />
             </>
           )}
+
+          {/* Saved Reports Archive */}
+          {(savedReportsQuery.data?.length ?? 0) > 0 ? (
+            <View style={{ gap: SPACING.xs }}>
+              <SectionHeading title={`Saved Reports (${savedReportsQuery.data!.length})`} />
+              {savedReportsQuery.data!.slice(0, 10).map((saved) => (
+                <Pressable
+                  key={saved.id}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/reports/editor',
+                      params: {
+                        id: saved.id,
+                        reportType: saved.report_type,
+                        title: saved.title,
+                        startDate: saved.start_date,
+                        endDate: saved.end_date,
+                        projectId: saved.project_id ?? '',
+                        generatedContent: saved.edited_content,
+                      },
+                    })
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open saved report ${saved.title}`}
+                  style={({ pressed }) => [
+                    styles.savedCard,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text
+                      style={[TYPOGRAPHY.body, { color: colors.foreground, fontWeight: '600' }]}
+                      numberOfLines={1}
+                    >
+                      {saved.title}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>
+                      {saved.start_date} – {saved.end_date} · {saved.report_type}
+                    </Text>
+                  </View>
+                  <ChevronRight size={16} color={colors.muted} />
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
     </View>
@@ -408,5 +485,16 @@ const styles = StyleSheet.create({
   projFill: {
     height: '100%',
     borderRadius: 4,
+  },
+  savedCard: {
+    minHeight: 56,
+    borderRadius: RADII.input,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.base,
+    paddingVertical: SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.xs,
   },
 });

@@ -3,8 +3,16 @@ import { useRouter } from 'expo-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { IconButton, PrimaryButton } from '@/design-system/components/Buttons';
-import { EmptyState, LoadingSkeleton } from '@/design-system/components/Feedback';
+import {
+  FilterChip,
+  IconButton,
+  PrimaryButton,
+} from '@/design-system/components/Buttons';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+} from '@/design-system/components/Feedback';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { ReportSection } from '@/design-system/components/Lists';
 import { DurationText, StatDisplay } from '@/design-system/components/Typography';
@@ -24,9 +32,12 @@ export default function WeeklyReportScreen() {
   const { user, profile } = useAuth();
   const weekStartsOn = profile?.week_starts_on ?? 1;
 
-  const [weekAnchor, setWeekAnchor] = useState(toLocalDateString());
+  const todayStr = toLocalDateString();
+  const currentWeekStart = startOfWeek(todayStr, weekStartsOn);
+  const [weekAnchor, setWeekAnchor] = useState(todayStr);
   const startDate = startOfWeek(weekAnchor, weekStartsOn);
   const endDate = endOfWeek(weekAnchor, weekStartsOn);
+  const isCurrentOrFutureWeek = startDate >= currentWeekStart;
 
   const sourceQuery = useQuery({
     queryKey: ['reports', 'source', user?.id],
@@ -53,7 +64,18 @@ export default function WeeklyReportScreen() {
 
   return (
     <ScreenContainer>
-      <ScreenHeader title="Weekly Report" />
+      <ScreenHeader
+        title="Weekly Report"
+        rightSlot={
+          startDate !== currentWeekStart ? (
+            <FilterChip
+              label="This week"
+              selected={false}
+              onPress={() => setWeekAnchor(todayStr)}
+            />
+          ) : null
+        }
+      />
 
       <View style={styles.content}>
         <View style={styles.navRow}>
@@ -69,18 +91,26 @@ export default function WeeklyReportScreen() {
           <IconButton
             accessibilityLabel="Next week"
             variant="surface"
+            disabled={isCurrentOrFutureWeek}
             icon={<ChevronRight size={20} color={colors.foreground} />}
             onPress={() => setWeekAnchor((d) => addDays(d, 7))}
           />
         </View>
 
-        {sourceQuery.isLoading || !report ? (
+        {sourceQuery.isLoading ? (
           <LoadingSkeleton lines={4} />
-        ) : report.activityCount === 0 && report.reflections.length === 0 ? (
+        ) : sourceQuery.isError ? (
+          <ErrorState
+            message="Could not generate weekly report."
+            onRetry={() => sourceQuery.refetch()}
+          />
+        ) : !report || (report.activityCount === 0 && report.reflections.length === 0) ? (
           <EmptyState
             illustration="empty-reports"
             title="No recorded activity this week"
             description="Capture work moments or run a timer to generate your weekly report."
+            actionLabel="Log work"
+            onAction={() => router.push('/activity/manual')}
           />
         ) : (
           <>

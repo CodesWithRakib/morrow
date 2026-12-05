@@ -3,8 +3,16 @@ import { useRouter } from 'expo-router';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { IconButton, PrimaryButton } from '@/design-system/components/Buttons';
-import { EmptyState, LoadingSkeleton } from '@/design-system/components/Feedback';
+import {
+  FilterChip,
+  IconButton,
+  PrimaryButton,
+} from '@/design-system/components/Buttons';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+} from '@/design-system/components/Feedback';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { ReportSection } from '@/design-system/components/Lists';
 import { DurationText, StatDisplay } from '@/design-system/components/Typography';
@@ -16,24 +24,35 @@ import { useAuth } from '@/features/shared/useAuthAndSync';
 import { activityRepository } from '@/infrastructure/sqlite/repositories/activityRepository';
 import { dailyNoteRepository } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
 import { projectRepository } from '@/infrastructure/sqlite/repositories/projectRepository';
-import { addDays, formatDurationCompact, formatFullDate, toLocalDateString } from '@/shared/utils/dates';
+import {
+  addDays,
+  formatDurationCompact,
+  formatFullDate,
+  toLocalDateString,
+} from '@/shared/utils/dates';
 
 export default function DailyReportScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { user } = useAuth();
-  const [date, setDate] = useState(toLocalDateString());
+  const todayStr = toLocalDateString();
+  const [date, setDate] = useState(todayStr);
 
   const sourceQuery = useQuery({
-    queryKey: ['reports', 'source', user?.id],
+    queryKey: ['reports', 'daily', user?.id, date],
     enabled: Boolean(user?.id),
     queryFn: async () => {
-      const [{ activities, sessions }, projects, dailyNotes] = await Promise.all([
-        activityRepository.listAllRaw(user!.id),
+      const [{ activities, sessions }, projects, dailyNote] = await Promise.all([
+        activityRepository.listRangeRaw(user!.id, date, date),
         projectRepository.listAll(user!.id),
-        dailyNoteRepository.listAll(user!.id),
+        dailyNoteRepository.getByDate(user!.id, date),
       ]);
-      return { activities, sessions, projects, dailyNotes };
+      return {
+        activities,
+        sessions,
+        projects,
+        dailyNotes: dailyNote ? [dailyNote] : [],
+      };
     },
   });
 
@@ -42,9 +61,18 @@ export default function DailyReportScreen() {
     return buildDailyReport(date, sourceQuery.data);
   }, [date, sourceQuery.data]);
 
+  const isFutureBlocked = date >= todayStr;
+
   return (
     <ScreenContainer>
-      <ScreenHeader title="Daily Report" />
+      <ScreenHeader
+        title="Daily Report"
+        rightSlot={
+          date !== todayStr ? (
+            <FilterChip label="Today" selected={false} onPress={() => setDate(todayStr)} />
+          ) : null
+        }
+      />
 
       <View style={styles.content}>
         <View style={styles.navRow}>
@@ -60,18 +88,28 @@ export default function DailyReportScreen() {
           <IconButton
             accessibilityLabel="Next day"
             variant="surface"
+            disabled={isFutureBlocked}
             icon={<ChevronRight size={20} color={colors.foreground} />}
             onPress={() => setDate((d) => addDays(d, 1))}
           />
         </View>
 
-        {sourceQuery.isLoading || !report ? (
+        {sourceQuery.isLoading ? (
           <LoadingSkeleton lines={4} />
-        ) : report.activityCount === 0 && !report.reflection ? (
+        ) : sourceQuery.isError ? (
+          <ErrorState
+            message="Could not generate this daily report."
+            onRetry={() => sourceQuery.refetch()}
+          />
+        ) : !report || (report.activityCount === 0 && !report.reflection) ? (
           <EmptyState
             illustration="empty-reports"
             title="Nothing recorded on this date"
             description="Daily reports only include actual recorded work and reflections."
+            actionLabel="Log work for this date"
+            onAction={() =>
+              router.push({ pathname: '/activity/manual', params: { prefillDate: date } })
+            }
           />
         ) : (
           <>
@@ -159,7 +197,7 @@ export default function DailyReportScreen() {
                   pathname: '/reports/editor',
                   params: {
                     reportType: 'daily',
-                    title: `Daily Report — ${date}`,
+                    title: `Daily Report — ${formatFullDate(date)}`,
                     startDate: date,
                     endDate: date,
                     generatedContent: report.generatedText,

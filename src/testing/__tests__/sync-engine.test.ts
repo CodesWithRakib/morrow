@@ -213,4 +213,52 @@ describe('Sync Engine Outbox & Conflict Integration', () => {
     const conflicts = await searchAndSyncRepository.listConflicts(userId);
     expect(conflicts).toHaveLength(1);
   });
+
+  test('short-circuits outbox push on transport failure without burning child attempts and returns changedEntities on pull', async () => {
+    const proj = await projectRepository.create(userId, { name: 'Resilient Proj', color: 'olive' });
+    await activityRepository.createQuickNote(userId, {
+      title: 'Child Activity',
+      projectId: proj.id,
+      activityDate: '2026-12-05',
+    });
+
+    mockUpsert.mockResolvedValue({ error: { message: 'Network request failed' } });
+    const offlineRes = await syncEngine.syncNow(userId);
+    expect(offlineRes.status).toBe('offline');
+    // Fails fast on first transport error rather than hammering every remaining outbox row
+    expect(mockUpsert).toHaveBeenCalledTimes(1);
+
+    // Recover and pull a remote update
+    mockUpsert.mockResolvedValue({ error: null });
+    mockFrom.mockImplementation((table: string) => ({
+      upsert: mockUpsert,
+      select: () => ({
+        eq: () => ({
+          gt: () => ({
+            order: async () => {
+              if (table === 'projects') {
+                return {
+                  data: [
+                    {
+                      ...proj,
+                      name: 'Synced Remote Proj',
+                      version: 2,
+                      updated_at: '2099-03-01T00:00:00.000Z',
+                    },
+                  ],
+                  error: null,
+                };
+              }
+              return { data: [], error: null };
+            },
+          }),
+        }),
+      }),
+    }));
+
+    const syncedRes = await syncEngine.syncNow(userId);
+    expect(syncedRes.status).toBe('synced');
+    expect(syncedRes.pulledCount).toBe(1);
+    expect(syncedRes.changedEntities).toContain('projects');
+  });
 });

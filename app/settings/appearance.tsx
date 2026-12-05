@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 import { Check, Moon, Smartphone, Sun } from 'lucide-react-native';
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { EditorialTitle } from '@/design-system/components/Typography';
 import { useTheme } from '@/design-system/theme/ThemeProvider';
@@ -44,16 +45,27 @@ export default function AppearanceScreen() {
   const { colors, isDark, preference, setPreference } = useTheme();
   const { user, triggerSync } = useAuth();
   const setStoreTheme = useUiStore((s) => s.setThemePreference);
+  const showToast = useUiStore((s) => s.showToast);
 
   const previewPalette = isDark ? DARK_COLORS : LIGHT_COLORS;
 
   const selectTheme = async (next: ThemePreference) => {
     setPreference(next);
     setStoreTheme(next);
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    }
     if (user) {
-      await profileRepository.updateProfile(user.id, { theme_preference: next });
-      queryClient.invalidateQueries({ queryKey: ['profile', user.id] });
-      triggerSync();
+      try {
+        await profileRepository.updateProfile(user.id, { theme_preference: next });
+        void queryClient.invalidateQueries({ queryKey: ['profile', user.id] });
+        void triggerSync();
+      } catch (e) {
+        showToast({
+          message: e instanceof Error ? e.message : 'Unable to persist theme preference.',
+          tone: 'danger',
+        });
+      }
     }
   };
 
@@ -107,7 +119,7 @@ export default function AppearanceScreen() {
         </View>
 
         {/* Radio Options */}
-        <View style={{ gap: SPACING.sm }}>
+        <View accessibilityRole="radiogroup" style={{ gap: SPACING.sm }}>
           {OPTIONS.map((opt) => {
             const selected = preference === opt.key;
             return (
@@ -115,6 +127,7 @@ export default function AppearanceScreen() {
                 key={opt.key}
                 onPress={() => selectTheme(opt.key)}
                 accessibilityRole="radio"
+                accessibilityLabel={`${opt.label}. ${opt.description}`}
                 accessibilityState={{ selected }}
                 style={[
                   styles.optionRow,

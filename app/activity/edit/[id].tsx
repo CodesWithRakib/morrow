@@ -1,11 +1,17 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { BackHandler, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FilterChip, PrimaryButton } from '@/design-system/components/Buttons';
-import { ConfirmDialog, ErrorState, LoadingSkeleton } from '@/design-system/components/Feedback';
+import {
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  LoadingSkeleton,
+} from '@/design-system/components/Feedback';
 import { TextArea, TextField } from '@/design-system/components/Inputs';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { EditorialTitle } from '@/design-system/components/Typography';
@@ -112,12 +118,16 @@ export default function EditActivityScreen() {
           ? values.overrideDurationMinutes
           : undefined,
       });
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      }
       setSavedSuccessfully(true);
-      queryClient.invalidateQueries({ queryKey: ['activities'] });
-      queryClient.invalidateQueries({ queryKey: ['today'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-      queryClient.invalidateQueries({ queryKey: ['reports'] });
-      triggerSync();
+      void queryClient.invalidateQueries({ queryKey: ['activities'] });
+      void queryClient.invalidateQueries({ queryKey: ['today'] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
+      void queryClient.invalidateQueries({ queryKey: ['reports'] });
+      void triggerSync();
       showToast({ message: 'Activity updated.', tone: 'success' });
       router.back();
     } catch (e) {
@@ -133,8 +143,19 @@ export default function EditActivityScreen() {
 
       {detailQuery.isLoading ? (
         <LoadingSkeleton lines={4} />
+      ) : detailQuery.isError ? (
+        <ErrorState
+          message="Could not load activity details."
+          onRetry={() => detailQuery.refetch()}
+        />
       ) : !detailQuery.data ? (
-        <ErrorState message="Activity could not be found." />
+        <EmptyState
+          illustration="empty-journal"
+          title="Activity not found"
+          description="It may have been removed or synced out."
+          actionLabel="Go back"
+          onAction={() => router.back()}
+        />
       ) : (
         <View style={styles.content}>
           <EditorialTitle title="Refine details" />
@@ -202,12 +223,11 @@ export default function EditActivityScreen() {
                 keyboardType="number-pad"
                 value={field.value !== null && field.value !== undefined ? String(field.value) : ''}
                 onChangeText={(txt) => {
-                  const trimmed = txt.trim();
-                  if (!trimmed) {
+                  const digits = txt.replace(/[^0-9]/g, '');
+                  if (!digits) {
                     field.onChange(null);
                   } else {
-                    const num = Number.parseInt(trimmed, 10);
-                    field.onChange(Number.isFinite(num) ? num : 0);
+                    field.onChange(Number.parseInt(digits, 10));
                   }
                 }}
                 error={fieldState.error?.message}

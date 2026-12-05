@@ -3,8 +3,10 @@ import React from 'react';
 import { Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PrimaryButton } from '@/design-system/components/Buttons';
-import { EmptyState } from '@/design-system/components/Feedback';
+import { ConfirmDialog, EmptyState, ErrorState } from '@/design-system/components/Feedback';
 import { FloatingDock } from '@/design-system/components/FloatingDock';
+import { TextField } from '@/design-system/components/Inputs';
+import { ActivityRow } from '@/design-system/components/Lists';
 import { DurationText } from '@/design-system/components/Typography';
 import { ThemeProvider, useTheme } from '@/design-system/theme/ThemeProvider';
 import { DARK_COLORS, LIGHT_COLORS } from '@/design-system/tokens/colors';
@@ -69,5 +71,65 @@ describe('Design System & Theme Components', () => {
 
     await fireEvent.press(getByLabelText('Journal'));
     expect(onTab).toHaveBeenCalledWith('journal');
+  });
+
+  test('renders ErrorState retry, ConfirmDialog actions, accessible TextField, and human-readable ActivityRow duration', async () => {
+    const onRetry = jest.fn();
+    const onConfirm = jest.fn();
+    const onCancel = jest.fn();
+    const onActivityPress = jest.fn();
+
+    const { getByText, getByLabelText } = await render(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 393, height: 852 },
+          insets: { top: 24, left: 0, right: 0, bottom: 16 },
+        }}
+      >
+        <ThemeProvider preference="light" onChangePreference={() => undefined}>
+          <ErrorState message="Sync hiccup" onRetry={onRetry} />
+          <TextField label="Task title" placeholder="Enter title" />
+          <ActivityRow
+            activity={{
+              id: 'act-1',
+              user_id: 'u-1',
+              project_id: null,
+              title: 'Ship API audit',
+              description: '',
+              activity_date: '2026-12-05',
+              status: 'completed',
+              source: 'manual',
+              version: 1,
+              created_at: '2026-12-05T10:00:00.000Z',
+              updated_at: '2026-12-05T10:00:00.000Z',
+              deleted_at: null,
+              project: null,
+              sessions: [],
+              total_duration_seconds: 5400,
+            }}
+            onPress={onActivityPress}
+          />
+          <ConfirmDialog
+            visible
+            title="Discard changes?"
+            message="Unsaved edits will be lost."
+            confirmLabel="Discard"
+            onConfirm={onConfirm}
+            onCancel={onCancel}
+          />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    );
+
+    await fireEvent.press(getByText('Retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+
+    expect(getByLabelText('Task title')).toBeTruthy();
+    expect(getByLabelText(/Ship API audit.*1h 30m/)).toBeTruthy();
+
+    await fireEvent.press(getByText('Discard'));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await fireEvent.press(getByText('Cancel'));
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

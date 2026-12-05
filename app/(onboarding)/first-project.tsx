@@ -17,6 +17,7 @@ import { TYPOGRAPHY } from '@/design-system/tokens/typography';
 import type { ProjectColorKey, ProjectType } from '@/domain/entities';
 import { PROJECT_COLOR_KEYS, projectSchema } from '@/domain/schemas';
 import { useAuth } from '@/features/shared/useAuthAndSync';
+import { useUiStore } from '@/features/shared/uiStore';
 import { profileRepository } from '@/infrastructure/sqlite/repositories/profileRepository';
 import { projectRepository } from '@/infrastructure/sqlite/repositories/projectRepository';
 
@@ -32,6 +33,7 @@ export default function FirstProjectScreen() {
   const queryClient = useQueryClient();
   const { colors, isDark } = useTheme();
   const { user, triggerSync } = useAuth();
+  const showToast = useUiStore((s) => s.showToast);
   const [submitting, setSubmitting] = useState(false);
 
   const form = useForm({
@@ -47,10 +49,17 @@ export default function FirstProjectScreen() {
 
   const finishOnboarding = async () => {
     if (!user) return;
-    await profileRepository.updateProfile(user.id, { onboarding_completed: true });
-    await queryClient.invalidateQueries({ queryKey: ['profile', user.id] });
-    triggerSync();
-    router.replace('/(tabs)/today');
+    try {
+      await profileRepository.updateProfile(user.id, { onboarding_completed: true });
+      await queryClient.invalidateQueries({ queryKey: ['profile', user.id] });
+      triggerSync();
+      router.replace('/(tabs)/today');
+    } catch (e) {
+      showToast({
+        message: e instanceof Error ? e.message : 'Unable to finish setup.',
+        tone: 'danger',
+      });
+    }
   };
 
   const handleCreate = form.handleSubmit(async (values) => {
@@ -65,6 +74,11 @@ export default function FirstProjectScreen() {
       });
       await queryClient.invalidateQueries({ queryKey: ['projects'] });
       await finishOnboarding();
+    } catch (e) {
+      showToast({
+        message: e instanceof Error ? e.message : 'Unable to create project.',
+        tone: 'danger',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -93,6 +107,9 @@ export default function FirstProjectScreen() {
           <BrandIllustration name="projects" width={200} height={125} />
         </View>
 
+        <Text style={[TYPOGRAPHY.micro, { color: colors.muted, letterSpacing: 0.6 }]}>
+          STEP 2 OF 2 · WORKSPACE
+        </Text>
         <EditorialTitle
           title="Start with a project"
           subtitle="Group related work together, or skip and log activities directly."

@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellOff } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { Linking, StyleSheet, Switch, Text, View } from 'react-native';
+import { AppState, Linking, StyleSheet, Switch, Text, View } from 'react-native';
 import { FilterChip, SecondaryButton } from '@/design-system/components/Buttons';
+import { ErrorState, LoadingSkeleton } from '@/design-system/components/Feedback';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { EditorialTitle } from '@/design-system/components/Typography';
 import { useTheme } from '@/design-system/theme/ThemeProvider';
@@ -32,7 +33,13 @@ export default function NotificationPreferencesScreen() {
   );
 
   useEffect(() => {
-    getNotificationPermissionStatus().then(setPermStatus);
+    void getNotificationPermissionStatus().then(setPermStatus);
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') {
+        void getNotificationPermissionStatus().then(setPermStatus);
+      }
+    });
+    return () => sub.remove();
   }, []);
 
   const remindersQuery = useQuery({
@@ -57,32 +64,39 @@ export default function NotificationPreferencesScreen() {
   ) => {
     if (!user) return;
 
-    if (patch.enabled) {
-      if (permStatus === 'denied') {
-        showToast({
-          message: 'Enable notifications in Android system settings first.',
-          tone: 'warning',
-        });
-        return;
-      }
-      if (permStatus === 'undetermined') {
-        const result = await requestNotificationPermissionContextually();
-        setPermStatus(result);
-        if (result === 'denied') {
+    try {
+      if (patch.enabled) {
+        if (permStatus === 'denied') {
           showToast({
-            message: 'Permission declined. You can enable it anytime in system settings.',
-            tone: 'default',
+            message: 'Enable notifications in Android system settings first.',
+            tone: 'warning',
           });
           return;
         }
+        if (permStatus === 'undetermined') {
+          const result = await requestNotificationPermissionContextually();
+          setPermStatus(result);
+          if (result === 'denied') {
+            showToast({
+              message: 'Permission declined. You can enable it anytime in system settings.',
+              tone: 'default',
+            });
+            return;
+          }
+        }
       }
-    }
 
-    await reminderRepository.upsert(user.id, type, patch);
-    const updatedList = await reminderRepository.list(user.id);
-    await syncReminderSchedules(updatedList);
-    queryClient.invalidateQueries({ queryKey: ['reminders', user.id] });
-    triggerSync();
+      await reminderRepository.upsert(user.id, type, patch);
+      const updatedList = await reminderRepository.list(user.id);
+      await syncReminderSchedules(updatedList);
+      void queryClient.invalidateQueries({ queryKey: ['reminders', user.id] });
+      void triggerSync();
+    } catch (e) {
+      showToast({
+        message: e instanceof Error ? e.message : 'Unable to update reminder settings.',
+        tone: 'danger',
+      });
+    }
   };
 
   const quietEnabled = dailyLog?.quiet_hours_enabled ?? false;
@@ -98,6 +112,16 @@ export default function NotificationPreferencesScreen() {
           title="Calm reminders"
           subtitle="Optional nudges to capture your work—never spammy."
         />
+
+        {remindersQuery.isLoading ? (
+          <LoadingSkeleton lines={3} />
+        ) : remindersQuery.isError ? (
+          <ErrorState
+            message="Could not load notification preferences."
+            onRetry={() => remindersQuery.refetch()}
+          />
+        ) : (
+          <>
 
         {permStatus === 'denied' ? (
           <View
@@ -245,6 +269,8 @@ export default function NotificationPreferencesScreen() {
             ))}
           </View>
         </View>
+          </>
+        )}
       </View>
     </ScreenContainer>
   );

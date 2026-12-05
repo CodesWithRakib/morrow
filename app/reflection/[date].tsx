@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
-import { Check } from 'lucide-react-native';
-import React, { useEffect, useRef, useState } from 'react';
+import { AlertCircle, Check } from 'lucide-react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { LoadingSkeleton } from '@/design-system/components/Feedback';
+import { ErrorState, LoadingSkeleton } from '@/design-system/components/Feedback';
 import { TextArea } from '@/design-system/components/Inputs';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { EditorialTitle } from '@/design-system/components/Typography';
@@ -32,44 +32,73 @@ function ReflectionEditorForm({
     initialNote?.needs_attention ?? ''
   );
   const [generalNote, setGeneralNote] = useState(initialNote?.general_note ?? '');
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>(
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>(
     initialNote ? 'saved' : 'idle'
   );
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const dirtyRef = useRef(false);
+  const mountedRef = useRef(true);
   const latestRef = useRef({
     wentWell: initialNote?.went_well ?? '',
     needsAttention: initialNote?.needs_attention ?? '',
     generalNote: initialNote?.general_note ?? '',
   });
+  const onSavedRef = useRef(onSaved);
+
+  useEffect(() => {
+    onSavedRef.current = onSaved;
+  }, [onSaved]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     latestRef.current = { wentWell, needsAttention, generalNote };
     if (!dirtyRef.current) return;
 
     const timer = setTimeout(async () => {
-      setSaveState('saving');
-      await dailyNoteRepository.upsert(userId, {
-        noteDate,
-        wentWell,
-        needsAttention,
-        generalNote,
-      });
-      dirtyRef.current = false;
-      setSaveState('saved');
-      onSaved();
+      if (mountedRef.current) {
+        setSaveState('saving');
+        setSaveError(null);
+      }
+      try {
+        await dailyNoteRepository.upsert(userId, {
+          noteDate,
+          wentWell,
+          needsAttention,
+          generalNote,
+        });
+        dirtyRef.current = false;
+        if (mountedRef.current) {
+          setSaveState('saved');
+        }
+        onSavedRef.current();
+      } catch (e) {
+        if (mountedRef.current) {
+          setSaveState('error');
+          setSaveError(e instanceof Error ? e.message : 'Unable to save reflection locally.');
+        }
+      }
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [wentWell, needsAttention, generalNote, userId, noteDate, onSaved]);
+  }, [wentWell, needsAttention, generalNote, userId, noteDate]);
 
   useEffect(() => {
     return () => {
       if (dirtyRef.current) {
-        void dailyNoteRepository.upsert(userId, {
-          noteDate,
-          ...latestRef.current,
-        });
+        void dailyNoteRepository
+          .upsert(userId, {
+            noteDate,
+            ...latestRef.current,
+          })
+          .then(() => onSavedRef.current())
+          .catch(() => undefined);
       }
     };
   }, [userId, noteDate]);
@@ -78,12 +107,20 @@ function ReflectionEditorForm({
     <>
       <View style={styles.statusBanner}>
         {saveState === 'saved' ? <Check size={14} color={colors.success} /> : null}
-        <Text style={[TYPOGRAPHY.label, { color: colors.muted }]}>
+        {saveState === 'error' ? <AlertCircle size={14} color={colors.danger} /> : null}
+        <Text
+          style={[
+            TYPOGRAPHY.label,
+            { color: saveState === 'error' ? colors.danger : colors.muted },
+          ]}
+        >
           {saveState === 'saving'
             ? 'Saving...'
-            : saveState === 'saved'
-              ? 'Saved offline & ready'
-              : 'Optional · autosaves as you write'}
+            : saveState === 'error'
+              ? saveError ?? 'Could not save reflection.'
+              : saveState === 'saved'
+                ? 'Saved offline & ready'
+                : 'Optional · autosaves as you write'}
         </Text>
       </View>
 
@@ -131,12 +168,20 @@ export default function DailyReflectionScreen() {
   const noteDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : toLocalDateString();
   const queryClient = useQueryClient();
   const { user, triggerSync } = useAuth();
+  const userId = user?.id;
 
   const noteQuery = useQuery({
-    queryKey: ['dailyNote', user?.id, noteDate],
-    enabled: Boolean(user?.id),
-    queryFn: () => dailyNoteRepository.getByDate(user!.id, noteDate),
+    queryKey: ['dailyNote', userId, noteDate],
+    enabled: Boolean(userId),
+    queryFn: () => dailyNoteRepository.getByDate(userId!, noteDate),
   });
+
+  const handleSaved = useCallback(() => {
+    if (!userId) return;
+    void queryClient.invalidateQueries({ queryKey: ['dailyNote', userId, noteDate] });
+    void queryClient.invalidateQueries({ queryKey: ['reports'] });
+    void triggerSync();
+  }, [queryClient, triggerSync, userId, noteDate]);
 
   return (
     <ScreenContainer keyboardAware>
@@ -148,19 +193,20 @@ export default function DailyReflectionScreen() {
           subtitle={formatFullDate(noteDate)}
         />
 
-        {noteQuery.isLoading || !user ? (
+        {noteQuery.isLoading || !userId ? (
           <LoadingSkeleton lines={3} />
+        ) : noteQuery.isError ? (
+          <ErrorState
+            message="Could not load this day's reflection."
+            onRetry={() => noteQuery.refetch()}
+          />
         ) : (
           <ReflectionEditorForm
-            key={noteQuery.data?.id ?? `new-${noteDate}`}
-            userId={user.id}
+            key={`${userId}-${noteDate}`}
+            userId={userId}
             noteDate={noteDate}
             initialNote={noteQuery.data ?? null}
-            onSaved={() => {
-              queryClient.invalidateQueries({ queryKey: ['dailyNote', user.id, noteDate] });
-              queryClient.invalidateQueries({ queryKey: ['reports'] });
-              void triggerSync();
-            }}
+            onSaved={handleSaved}
           />
         )}
       </View>
@@ -169,13 +215,10 @@ export default function DailyReflectionScreen() {
 }
 
 const styles = StyleSheet.create({
+  content: { gap: SPACING.base },
   statusBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-  },
-  content: {
-    gap: SPACING.lg,
-    paddingTop: SPACING.xs,
   },
 });

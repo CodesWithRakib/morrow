@@ -1,10 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { Plus } from 'lucide-react-native';
-import React, { useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Plus, X } from 'lucide-react-native';
+import React, { useCallback, useState } from 'react';
+import {
+  FlatList,
+  Platform,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SecondaryButton } from '@/design-system/components/Buttons';
+import { IconButton, SecondaryButton } from '@/design-system/components/Buttons';
 import {
   EmptyState,
   ErrorState,
@@ -15,9 +23,10 @@ import { ProjectRow } from '@/design-system/components/Lists';
 import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { CONTENT_MAX_WIDTH, RADII, SPACING } from '@/design-system/tokens/spacing';
 import { TYPOGRAPHY } from '@/design-system/tokens/typography';
-import type { ProjectStatus } from '@/domain/entities';
+import type { ProjectStatus, ProjectWithStats } from '@/domain/entities';
 import { useAuth } from '@/features/shared/useAuthAndSync';
 import { projectRepository } from '@/infrastructure/sqlite/repositories/projectRepository';
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue';
 
 export default function ProjectLibraryScreen() {
   const router = useRouter();
@@ -27,15 +36,16 @@ export default function ProjectLibraryScreen() {
 
   const [statusFilter, setStatusFilter] = useState<ProjectStatus>('active');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 180);
   const [refreshing, setRefreshing] = useState(false);
 
   const projectsQuery = useQuery({
-    queryKey: ['projects', user?.id, statusFilter, search],
+    queryKey: ['projects', user?.id, statusFilter, debouncedSearch],
     enabled: Boolean(user?.id),
-    queryFn: () => projectRepository.listWithStats(user!.id, statusFilter, search),
+    queryFn: () => projectRepository.listWithStats(user!.id, statusFilter, debouncedSearch),
   });
 
-  const onRefresh = async () => {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
       await triggerSync();
@@ -43,20 +53,33 @@ export default function ProjectLibraryScreen() {
     } finally {
       setRefreshing(false);
     }
-  };
+  }, [triggerSync, projectsQuery]);
 
   const projects = projectsQuery.data ?? [];
+  const keyExtractor = useCallback((item: ProjectWithStats) => item.id, []);
+  const renderProject = useCallback(
+    ({ item, index }: { item: ProjectWithStats; index: number }) => (
+      <ProjectRow
+        project={item}
+        showDivider={index < projects.length - 1}
+        onPress={() => router.push(`/project/${item.id}`)}
+      />
+    ),
+    [projects.length, router]
+  );
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: insets.top }}>
       <View style={styles.centerWrap}>
         <View style={styles.header}>
-          <Text style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>Projects</Text>
+          <Text accessibilityRole="header" style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>
+            Projects
+          </Text>
           <SecondaryButton
             label="New"
             leftIcon={<Plus size={16} color={colors.foreground} />}
             onPress={() => router.push('/project/form')}
-            style={{ minHeight: 40, paddingHorizontal: 14, paddingVertical: 8 }}
+            style={{ minHeight: 44, paddingHorizontal: 14, paddingVertical: 8 }}
           />
         </View>
 
@@ -65,6 +88,15 @@ export default function ProjectLibraryScreen() {
             placeholder="Search projects..."
             value={search}
             onChangeText={setSearch}
+            rightElement={
+              search ? (
+                <IconButton
+                  accessibilityLabel="Clear project search"
+                  icon={<X size={18} color={colors.muted} />}
+                  onPress={() => setSearch('')}
+                />
+              ) : null
+            }
           />
 
           <View style={[styles.segmented, { backgroundColor: colors.secondarySurface }]}>
@@ -109,10 +141,17 @@ export default function ProjectLibraryScreen() {
         ) : (
           <FlatList
             data={projects}
-            keyExtractor={(item) => item.id}
+            keyExtractor={keyExtractor}
+            renderItem={renderProject}
+            initialNumToRender={14}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             contentContainerStyle={{
               paddingHorizontal: SPACING.lg,
-              paddingBottom: Math.max(insets.bottom, 16) + 104,
+              paddingBottom: Math.max(insets.bottom, 16) + 156,
             }}
             refreshControl={
               <RefreshControl
@@ -121,31 +160,36 @@ export default function ProjectLibraryScreen() {
                 tintColor={colors.primaryOlive}
               />
             }
-            renderItem={({ item, index }) => (
-              <ProjectRow
-                project={item}
-                showDivider={index < projects.length - 1}
-                onPress={() => router.push(`/project/${item.id}`)}
-              />
-            )}
             ListEmptyComponent={
               <EmptyState
-                illustration="projects"
+                illustration={search.trim() ? 'empty-search' : 'projects'}
                 title={
-                  statusFilter === 'archived'
-                    ? 'No archived projects'
-                    : 'No projects yet'
+                  search.trim()
+                    ? 'No matching projects'
+                    : statusFilter === 'archived'
+                      ? 'No archived projects'
+                      : 'No projects yet'
                 }
                 description={
-                  statusFilter === 'archived'
-                    ? 'Archived projects stay linked to all your historical work records.'
-                    : 'Create a project to group client engagements, products, or focus areas.'
+                  search.trim()
+                    ? 'Try clearing the search query or switching between Active and Archived.'
+                    : statusFilter === 'archived'
+                      ? 'Archived projects stay linked to all your historical work records.'
+                      : 'Create a project to group client engagements, products, or focus areas.'
                 }
-                actionLabel={statusFilter === 'active' ? 'Create project' : undefined}
+                actionLabel={
+                  search.trim()
+                    ? 'Clear search'
+                    : statusFilter === 'active'
+                      ? 'Create project'
+                      : undefined
+                }
                 onAction={
-                  statusFilter === 'active'
-                    ? () => router.push('/project/form')
-                    : undefined
+                  search.trim()
+                    ? () => setSearch('')
+                    : statusFilter === 'active'
+                      ? () => router.push('/project/form')
+                      : undefined
                 }
               />
             }
@@ -178,7 +222,7 @@ const styles = StyleSheet.create({
   },
   segBtn: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 44,
     borderRadius: RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',

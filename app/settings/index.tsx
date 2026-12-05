@@ -13,13 +13,14 @@ import {
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FilterChip, PrimaryButton, SecondaryButton } from '@/design-system/components/Buttons';
-import { SyncIndicator } from '@/design-system/components/Feedback';
+import { ConfirmDialog, SyncIndicator } from '@/design-system/components/Feedback';
 import { TextField } from '@/design-system/components/Inputs';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { SectionHeading } from '@/design-system/components/Typography';
 import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { RADII, SPACING, TOUCH_TARGET } from '@/design-system/tokens/spacing';
 import { TYPOGRAPHY } from '@/design-system/tokens/typography';
+import { signupSchema } from '@/domain/schemas';
 import { useAuth } from '@/features/shared/useAuthAndSync';
 import { useUiStore } from '@/features/shared/uiStore';
 import { authService } from '@/infrastructure/auth/authSession';
@@ -34,25 +35,29 @@ function SettingsRow({
   subtitle,
   onPress,
   destructive,
+  busy,
 }: {
   icon: React.ReactNode;
   title: string;
   subtitle?: string;
   onPress: () => void;
   destructive?: boolean;
+  busy?: boolean;
 }) {
   const { colors } = useTheme();
   return (
     <Pressable
       onPress={onPress}
+      disabled={busy}
       accessibilityRole="button"
-      accessibilityLabel={title}
+      accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
+      accessibilityState={{ busy: Boolean(busy), disabled: Boolean(busy) }}
       style={({ pressed }) => [
         styles.row,
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          opacity: pressed ? 0.78 : 1,
+          opacity: busy ? 0.65 : pressed ? 0.78 : 1,
         },
       ]}
     >
@@ -94,10 +99,12 @@ export default function ProfileSettingsScreen() {
 
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(profile?.display_name ?? '');
+  const [nameError, setNameError] = useState<string | undefined>();
   const [exporting, setExporting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [signOutConfirmOpen, setSignOutConfirmOpen] = useState(false);
 
   const conflictsQuery = useQuery({
     queryKey: ['syncConflicts', user?.id],
@@ -106,23 +113,46 @@ export default function ProfileSettingsScreen() {
   });
 
   const handleSaveName = async () => {
-    if (!user || !nameInput.trim()) return;
-    await profileRepository.updateProfile(user.id, {
-      display_name: nameInput.trim(),
-    });
-    await queryClient.invalidateQueries({ queryKey: ['profile', user.id] });
-    setEditingName(false);
-    triggerSync();
-    showToast({ message: 'Display name updated.', tone: 'success' });
+    if (!user) return;
+    const parsed = signupSchema.shape.displayName.safeParse(nameInput);
+    if (!parsed.success) {
+      setNameError(parsed.error.issues[0]?.message ?? 'Enter a valid name (2–80 chars).');
+      return;
+    }
+    setNameError(undefined);
+    try {
+      await profileRepository.updateProfile(user.id, {
+        display_name: parsed.data,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['profile', user.id] });
+      setEditingName(false);
+      void triggerSync();
+      showToast({ message: 'Display name updated.', tone: 'success' });
+    } catch (e) {
+      setNameError(e instanceof Error ? e.message : 'Unable to update display name.');
+    }
   };
 
   const handleUpdateTarget = async (minutes: number | null) => {
     if (!user) return;
-    await profileRepository.updateProfile(user.id, {
-      daily_target_minutes: minutes,
-    });
-    await queryClient.invalidateQueries({ queryKey: ['profile', user.id] });
-    triggerSync();
+    try {
+      await profileRepository.updateProfile(user.id, {
+        daily_target_minutes: minutes,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['profile', user.id] });
+      void triggerSync();
+    } catch (e) {
+      showToast({
+        message: e instanceof Error ? e.message : 'Unable to update daily target.',
+        tone: 'danger',
+      });
+    }
+  };
+
+  const performSignOut = async () => {
+    setSignOutConfirmOpen(false);
+    await signOut();
+    router.replace('/(onboarding)/welcome');
   };
 
   const handleExport = async () => {
@@ -195,12 +225,19 @@ export default function ProfileSettingsScreen() {
               <TextField
                 label="Display name"
                 value={nameInput}
-                onChangeText={setNameInput}
+                onChangeText={(txt) => {
+                  setNameError(undefined);
+                  setNameInput(txt);
+                }}
+                error={nameError}
               />
               <View style={styles.rowGap}>
                 <SecondaryButton
                   label="Cancel"
-                  onPress={() => setEditingName(false)}
+                  onPress={() => {
+                    setNameError(undefined);
+                    setEditingName(false);
+                  }}
                   style={{ flex: 1 }}
                 />
                 <PrimaryButton label="Save" onPress={handleSaveName} style={{ flex: 1 }} />
@@ -210,6 +247,7 @@ export default function ProfileSettingsScreen() {
             <SecondaryButton
               label="Edit display name"
               onPress={() => {
+                setNameError(undefined);
                 setNameInput(profile?.display_name ?? '');
                 setEditingName(true);
               }}
@@ -321,6 +359,7 @@ export default function ProfileSettingsScreen() {
           icon={<Download size={20} color={colors.primaryOlive} />}
           title={exporting ? 'Preparing JSON export...' : 'Export all data (JSON)'}
           subtitle="Download a complete portable backup of your work ledger"
+          busy={exporting}
           onPress={handleExport}
         />
         <SettingsRow
@@ -389,12 +428,25 @@ export default function ProfileSettingsScreen() {
         <SecondaryButton
           label="Sign out"
           leftIcon={<LogOut size={16} color={colors.foreground} />}
-          onPress={async () => {
-            await signOut();
-            router.replace('/(onboarding)/welcome');
+          onPress={() => {
+            if (pendingOutboxCount > 0) {
+              setSignOutConfirmOpen(true);
+            } else {
+              void performSignOut();
+            }
           }}
         />
       </View>
+
+      <ConfirmDialog
+        visible={signOutConfirmOpen}
+        title="Unsynced local changes"
+        message={`You still have ${pendingOutboxCount} pending local ${pendingOutboxCount === 1 ? 'change' : 'changes'} waiting to sync. Signing out now keeps data on the server only up to your last sync.`}
+        confirmLabel="Sign out anyway"
+        destructive
+        onCancel={() => setSignOutConfirmOpen(false)}
+        onConfirm={() => void performSignOut()}
+      />
     </ScreenContainer>
   );
 }

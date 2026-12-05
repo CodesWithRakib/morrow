@@ -1,11 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AlertTriangle } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FilterChip, PrimaryButton } from '@/design-system/components/Buttons';
+import { ErrorState } from '@/design-system/components/Feedback';
 import { TextArea, TextField } from '@/design-system/components/Inputs';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { EditorialTitle } from '@/design-system/components/Typography';
@@ -19,7 +21,12 @@ import { useAuth } from '@/features/shared/useAuthAndSync';
 import { useUiStore } from '@/features/shared/uiStore';
 import { activityRepository } from '@/infrastructure/sqlite/repositories/activityRepository';
 import { projectRepository } from '@/infrastructure/sqlite/repositories/projectRepository';
-import { combineLocalDateAndTimeToIso, formatTimeOfDay, toLocalDateString } from '@/shared/utils/dates';
+import {
+  addDays,
+  combineLocalDateAndTimeToIso,
+  formatTimeOfDay,
+  toLocalDateString,
+} from '@/shared/utils/dates';
 
 export default function ManualTimeEntryScreen() {
   const { prefillTitle, prefillProjectId, prefillDate } = useLocalSearchParams<{
@@ -34,6 +41,9 @@ export default function ManualTimeEntryScreen() {
   const showToast = useUiStore((s) => s.showToast);
 
   const [submitting, setSubmitting] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const todayStr = toLocalDateString();
+  const yesterdayStr = addDays(todayStr, -1);
 
   const form = useForm({
     resolver: zodResolver(manualActivitySchema),
@@ -89,6 +99,7 @@ export default function ManualTimeEntryScreen() {
     }
 
     setSubmitting(true);
+    setSaveError(null);
     try {
       let startedAt: string | null = null;
       let endedAt: string | null = null;
@@ -114,14 +125,19 @@ export default function ManualTimeEntryScreen() {
         durationSeconds,
       });
 
-      queryClient.invalidateQueries({ queryKey: ['activities'] });
-      queryClient.invalidateQueries({ queryKey: ['today'] });
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-      queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
-      queryClient.invalidateQueries({ queryKey: ['reports'] });
-      triggerSync();
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['activities'] });
+      void queryClient.invalidateQueries({ queryKey: ['today'] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
+      void queryClient.invalidateQueries({ queryKey: ['reports'] });
+      void triggerSync();
       showToast({ message: 'Manual entry saved.', tone: 'success' });
       router.back();
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : 'Unable to save manual entry.');
     } finally {
       setSubmitting(false);
     }
@@ -136,6 +152,8 @@ export default function ManualTimeEntryScreen() {
           title="Log work session"
           subtitle="Record accurate duration or exact timestamps—including past dates."
         />
+
+        {saveError ? <ErrorState message={saveError} /> : null}
 
         <Controller
           control={form.control}
@@ -181,13 +199,27 @@ export default function ManualTimeEntryScreen() {
           control={form.control}
           name="activityDate"
           render={({ field, fieldState }) => (
-            <TextField
-              label="Date (YYYY-MM-DD)"
-              placeholder="2026-12-05"
-              value={field.value}
-              onChangeText={field.onChange}
-              error={fieldState.error?.message}
-            />
+            <View style={{ gap: SPACING.xs }}>
+              <TextField
+                label="Date (YYYY-MM-DD)"
+                placeholder="2026-12-05"
+                value={field.value}
+                onChangeText={field.onChange}
+                error={fieldState.error?.message}
+              />
+              <View style={styles.rowGap}>
+                <FilterChip
+                  label="Today"
+                  selected={field.value === todayStr}
+                  onPress={() => field.onChange(todayStr)}
+                />
+                <FilterChip
+                  label="Yesterday"
+                  selected={field.value === yesterdayStr}
+                  onPress={() => field.onChange(yesterdayStr)}
+                />
+              </View>
+            </View>
           )}
         />
 
@@ -224,8 +256,8 @@ export default function ManualTimeEntryScreen() {
                   keyboardType="number-pad"
                   value={field.value ? String(field.value) : ''}
                   onChangeText={(t) => {
-                    const n = Number.parseInt(t, 10);
-                    field.onChange(Number.isFinite(n) ? n : 0);
+                    const digits = t.replace(/[^0-9]/g, '');
+                    field.onChange(digits ? Number.parseInt(digits, 10) : 0);
                   }}
                   error={fieldState.error?.message}
                 />
@@ -341,6 +373,12 @@ export default function ManualTimeEntryScreen() {
           )}
         />
 
+        {overlapConflicts.length > 0 && !allowOverlap ? (
+          <Text style={[TYPOGRAPHY.label, { color: colors.warning }]}>
+            Confirm intentional overlap above or adjust your timestamps to enable saving.
+          </Text>
+        ) : null}
+
         <PrimaryButton
           label="Save work entry"
           loading={submitting}
@@ -377,7 +415,7 @@ const styles = StyleSheet.create({
     gap: SPACING.xs,
   },
   overrideBtn: {
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
   },
 });

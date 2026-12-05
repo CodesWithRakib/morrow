@@ -29,6 +29,7 @@ export function setTestDatabaseExecutor(executor: DbExecutor | null): void {
 }
 
 export async function runMigrations(db: DbExecutor): Promise<void> {
+  await db.execAsync(`PRAGMA foreign_keys = ON;`);
   await db.execAsync(
     `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY NOT NULL, name TEXT NOT NULL, applied_at TEXT NOT NULL);`
   );
@@ -72,6 +73,10 @@ export async function getDatabase(): Promise<DbExecutor> {
         // serialize transactions on the shared connection to avoid nested BEGIN errors.
         withTransactionAsync: (task) => enqueueTx(() => db.withTransactionAsync(task)),
       };
+      // Enforce per-connection PRAGMAs on every cold launch (not just initial migration)
+      await executor.execAsync(`PRAGMA foreign_keys = ON;`);
+      await executor.execAsync(`PRAGMA journal_mode = WAL;`);
+      await executor.execAsync(`PRAGMA busy_timeout = 3000;`);
       await runMigrations(executor);
       return executor;
     })();

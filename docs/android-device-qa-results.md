@@ -146,3 +146,10 @@ Whenever a test case fails or reveals an unexpected UX/data defect:
 
 **Current Release Decision:** `CONDITIONAL HOLD — Expo Go Pass Complete (13/18 PASS); Pending EAS Development Build Verification (5/18 BLOCKED)`  
 **Automated Baseline Note:** Code-level checks (`typecheck`, `lint`, `Jest`, `expo-doctor`) and Expo Go functional tests do **not** replace standalone/EAS Development Build native verification.
+
+> [!NOTE]
+> **Post-Expo-Go Code Improvements Logged (2026-12-05 — Physical Re-Verification Required):**
+> Following the initial Expo Go pass, performance, reliability, UX, accessibility, and SQLite v3 migration optimizations were implemented (documented in [`docs/product-improvement-roadmap.md`](./product-improvement-roadmap.md), [`docs/performance-audit.md`](./performance-audit.md), and [`docs/ux-improvements.md`](./ux-improvements.md)). During the upcoming **EAS Development Build (`SESS-02`)** pass, re-verify:
+> - Persistent `MiniTimerBar` across non-Today tabs + isolated `ActiveTimerLiveClock` (`QA-TIMER-01`)
+> - SQLite v3 migration upgrade & `PRAGMA foreign_keys = ON` + `WAL` mode (`QA-SYNC-01`, `QA-CORE-01`)
+> - `DailyReflection` autosave without focus loss (`QA-CORE-05`), `Reports` Saved Archive, `Search` `FlatList`, and scrollable `BottomSheet` keyboard clearance (`QA-UI-01`).

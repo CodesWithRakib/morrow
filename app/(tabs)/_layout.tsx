@@ -4,6 +4,7 @@ import { BackHandler, Platform, View } from 'react-native';
 import { FloatingDock, type PrimaryTabKey } from '@/design-system/components/FloatingDock';
 import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { useUiStore } from '@/features/shared/uiStore';
+import { MiniTimerBar } from '@/features/timer/ActiveTimerTicker';
 
 const ROUTE_TO_TAB: Record<string, PrimaryTabKey> = {
   '/today': 'today',
@@ -55,6 +56,7 @@ export default function TabsLayout() {
 
       <FloatingDock
         activeTab={activeTab}
+        topSlot={activeTab !== 'today' ? <MiniTimerBar /> : null}
         onSelectTab={(tab) => {
           if (tab === activeTab) {
             router.replace(`/(tabs)/${tab}`);

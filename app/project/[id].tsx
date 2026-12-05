@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Archive, ArchiveRestore, BarChart2, Edit3, Trash2 } from 'lucide-react-native';
+import { Archive, ArchiveRestore, BarChart2, Clock, Edit3, Trash2 } from 'lucide-react-native';
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { IconButton, SecondaryButton } from '@/design-system/components/Buttons';
 import {
   ConfirmDialog,
@@ -52,16 +53,37 @@ export default function ProjectDetailScreen() {
 
   const handleToggleArchive = async () => {
     if (!user || !project) return;
-    if (project.status === 'active') {
-      await projectRepository.archive(user.id, project.id);
-      showToast({ message: 'Project archived. History preserved.', tone: 'default' });
-    } else {
-      await projectRepository.restore(user.id, project.id);
-      showToast({ message: 'Project restored to active.', tone: 'success' });
+    try {
+      const wasActive = project.status === 'active';
+      if (wasActive) {
+        await projectRepository.archive(user.id, project.id);
+        showToast({
+          message: 'Project archived. History preserved.',
+          tone: 'default',
+          actionLabel: 'Undo',
+          onAction: async () => {
+            await projectRepository.restore(user.id, project.id);
+            void queryClient.invalidateQueries({ queryKey: ['projects'] });
+            void queryClient.invalidateQueries({ queryKey: ['reports'] });
+            void triggerSync();
+          },
+        });
+      } else {
+        await projectRepository.restore(user.id, project.id);
+        showToast({ message: 'Project restored to active.', tone: 'success' });
+      }
+      if (Platform.OS !== 'web') {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['reports'] });
+      void triggerSync();
+    } catch (e) {
+      showToast({
+        message: e instanceof Error ? e.message : 'Unable to update project status.',
+        tone: 'danger',
+      });
     }
-    queryClient.invalidateQueries({ queryKey: ['projects'] });
-    queryClient.invalidateQueries({ queryKey: ['reports'] });
-    triggerSync();
   };
 
   const handleDeleteEmpty = async () => {
@@ -69,9 +91,12 @@ export default function ProjectDetailScreen() {
     setConfirmDeleteOpen(false);
     try {
       await projectRepository.deleteIfEmpty(user.id, project.id);
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-      queryClient.invalidateQueries({ queryKey: ['reports'] });
-      triggerSync();
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => undefined);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['reports'] });
+      void triggerSync();
       showToast({ message: 'Empty project deleted.', tone: 'default' });
       router.back();
     } catch (e) {
@@ -139,7 +164,7 @@ export default function ProjectDetailScreen() {
                 {project.project_type.toUpperCase()} · {project.status.toUpperCase()}
               </Text>
             </View>
-            <Text style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>
+            <Text accessibilityRole="header" style={[TYPOGRAPHY.h1, { color: colors.foreground }]}>
               {project.name}
             </Text>
             {project.description ? (
@@ -165,24 +190,61 @@ export default function ProjectDetailScreen() {
             />
           </View>
 
-          <SecondaryButton
-            label="Open Project Report"
-            leftIcon={<BarChart2 size={18} color={colors.primaryOlive} />}
-            onPress={() =>
-              router.push({
-                pathname: '/(tabs)/reports',
-                params: { projectId: project.id },
-              })
-            }
-          />
+          <View style={styles.ctaPair}>
+            <SecondaryButton
+              label="Log time"
+              leftIcon={<Clock size={16} color={colors.foreground} />}
+              onPress={() =>
+                router.push({
+                  pathname: '/activity/manual',
+                  params: { prefillProjectId: project.id },
+                })
+              }
+              style={{ flex: 1 }}
+            />
+            <SecondaryButton
+              label="Report"
+              leftIcon={<BarChart2 size={16} color={colors.primaryOlive} />}
+              onPress={() =>
+                router.push({
+                  pathname: '/(tabs)/reports',
+                  params: { projectId: project.id },
+                })
+              }
+              style={{ flex: 1 }}
+            />
+          </View>
 
           <View style={{ gap: SPACING.xs }}>
-            <SectionHeading title="Recent Activities" />
-            {(activitiesQuery.data ?? []).length === 0 ? (
+            <SectionHeading
+              title="Recent Activities"
+              rightSlot={
+                project.activity_count > 15 ? (
+                  <Text style={[TYPOGRAPHY.micro, { color: colors.muted }]}>
+                    Latest 15 of {project.activity_count}
+                  </Text>
+                ) : undefined
+              }
+            />
+            {activitiesQuery.isLoading ? (
+              <LoadingSkeleton lines={3} />
+            ) : activitiesQuery.isError ? (
+              <ErrorState
+                message="Could not load project activities."
+                onRetry={() => activitiesQuery.refetch()}
+              />
+            ) : (activitiesQuery.data ?? []).length === 0 ? (
               <EmptyState
                 illustration="empty-journal"
                 title="No activity logged here yet"
                 description="Assign activities to this project from Capture or Manual Entry."
+                actionLabel="Log first activity"
+                onAction={() =>
+                  router.push({
+                    pathname: '/activity/manual',
+                    params: { prefillProjectId: project.id },
+                  })
+                }
               />
             ) : (
               (activitiesQuery.data ?? []).map((act, idx, arr) => (
@@ -242,5 +304,9 @@ const styles = StyleSheet.create({
     padding: SPACING.base,
     flexDirection: 'row',
     gap: SPACING.md,
+  },
+  ctaPair: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
   },
 });

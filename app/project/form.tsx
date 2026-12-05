@@ -1,11 +1,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { FilterChip, PrimaryButton } from '@/design-system/components/Buttons';
+import { ConfirmDialog, ErrorState, LoadingSkeleton } from '@/design-system/components/Feedback';
 import { TextArea, TextField } from '@/design-system/components/Inputs';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { EditorialTitle } from '@/design-system/components/Typography';
@@ -36,6 +38,9 @@ export default function ProjectFormScreen() {
   const showToast = useUiStore((s) => s.showToast);
 
   const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [discardVisible, setDiscardVisible] = useState(false);
+  const [savedSuccessfully, setSavedSuccessfully] = useState(false);
 
   const existingQuery = useQuery({
     queryKey: ['projects', 'detail', user?.id, id],
@@ -67,9 +72,33 @@ export default function ProjectFormScreen() {
     }
   }, [existingQuery.data, form]);
 
+  const { isDirty } = form.formState;
+
+  const requestLeave = useCallback(() => {
+    if (isDirty && !savedSuccessfully) {
+      setDiscardVisible(true);
+      return true;
+    }
+    router.back();
+    return true;
+  }, [isDirty, savedSuccessfully, router]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (isDirty && !savedSuccessfully) {
+        setDiscardVisible(true);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [isDirty, savedSuccessfully]);
+
   const handleSave = form.handleSubmit(async (values) => {
     if (!user) return;
     setSubmitting(true);
+    setServerError(null);
     try {
       if (isEditing && id) {
         await projectRepository.update(user.id, id, {
@@ -89,10 +118,16 @@ export default function ProjectFormScreen() {
         });
         showToast({ message: 'Project created.', tone: 'success' });
       }
-      queryClient.invalidateQueries({ queryKey: ['projects'] });
-      queryClient.invalidateQueries({ queryKey: ['reports'] });
-      triggerSync();
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      }
+      setSavedSuccessfully(true);
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      void queryClient.invalidateQueries({ queryKey: ['reports'] });
+      void triggerSync();
       router.back();
+    } catch (e) {
+      setServerError(e instanceof Error ? e.message : 'Unable to save project.');
     } finally {
       setSubmitting(false);
     }
@@ -100,13 +135,23 @@ export default function ProjectFormScreen() {
 
   return (
     <ScreenContainer keyboardAware>
-      <ScreenHeader title={isEditing ? 'Edit Project' : 'New Project'} />
+      <ScreenHeader title={isEditing ? 'Edit Project' : 'New Project'} onBack={requestLeave} />
 
-      <View style={styles.content}>
-        <EditorialTitle
-          title={isEditing ? 'Update project' : 'Create a project'}
-          subtitle="Projects with recorded work are archived rather than deleted to preserve your timeline."
+      {isEditing && existingQuery.isLoading ? (
+        <LoadingSkeleton lines={4} />
+      ) : isEditing && (existingQuery.isError || !existingQuery.data) ? (
+        <ErrorState
+          message="Could not load project details."
+          onRetry={() => existingQuery.refetch()}
         />
+      ) : (
+        <View style={styles.content}>
+          <EditorialTitle
+            title={isEditing ? 'Update project' : 'Create a project'}
+            subtitle="Projects with recorded work are archived rather than deleted to preserve your timeline."
+          />
+
+          {serverError ? <ErrorState message={serverError} /> : null}
 
         <Controller
           control={form.control}
@@ -221,6 +266,20 @@ export default function ProjectFormScreen() {
           onPress={handleSave}
         />
       </View>
+      )}
+
+      <ConfirmDialog
+        visible={discardVisible}
+        title="Discard project changes?"
+        message="You have unsaved edits on this project."
+        confirmLabel="Discard"
+        destructive
+        onCancel={() => setDiscardVisible(false)}
+        onConfirm={() => {
+          setDiscardVisible(false);
+          router.back();
+        }}
+      />
     </ScreenContainer>
   );
 }

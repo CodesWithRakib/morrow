@@ -26,6 +26,8 @@ function mapSessionRow(row: TimeSessionRow): TimeSession {
 export interface TimelineQueryOptions {
   search?: string;
   projectId?: string | null;
+  status?: ActivityStatus | 'all';
+  source?: Activity['source'] | 'all';
   startDate?: string;
   endDate?: string;
   sort?: 'newest' | 'oldest';
@@ -38,11 +40,22 @@ export const activityRepository = {
     if (activities.length === 0) return [];
     const db = await getDatabase();
 
-    const projects = await db.getAllAsync<Project>(
-      `SELECT * FROM projects WHERE user_id = ? AND deleted_at IS NULL;`,
-      userId
+    const projectIds = Array.from(
+      new Set(activities.map((a) => a.project_id).filter((id): id is string => Boolean(id)))
     );
-    const projectMap = new Map(projects.map((p) => [p.id, p]));
+    const projectMap = new Map<string, Project>();
+    if (projectIds.length > 0) {
+      const projPlaceholders = projectIds.map(() => '?').join(',');
+      const projects = await db.getAllAsync<Project>(
+        `SELECT * FROM projects
+         WHERE user_id = ? AND deleted_at IS NULL AND id IN (${projPlaceholders});`,
+        userId,
+        ...projectIds
+      );
+      for (const p of projects) {
+        projectMap.set(p.id, p);
+      }
+    }
 
     const placeholders = activities.map(() => '?').join(',');
     const sessionRows = await db.getAllAsync<TimeSessionRow>(
@@ -94,6 +107,14 @@ export const activityRepository = {
       where += ` AND project_id = ?`;
       params.push(opts.projectId);
     }
+    if (opts.status && opts.status !== 'all') {
+      where += ` AND status = ?`;
+      params.push(opts.status);
+    }
+    if (opts.source && opts.source !== 'all') {
+      where += ` AND source = ?`;
+      params.push(opts.source);
+    }
     if (opts.startDate) {
       where += ` AND activity_date >= ?`;
       params.push(opts.startDate);
@@ -134,6 +155,36 @@ export const activityRepository = {
     const sessionRows = await db.getAllAsync<TimeSessionRow>(
       `SELECT * FROM time_sessions WHERE user_id = ? AND deleted_at IS NULL;`,
       userId
+    );
+    return {
+      activities,
+      sessions: sessionRows.map(mapSessionRow),
+    };
+  },
+
+  async listRangeRaw(
+    userId: string,
+    startDate: string,
+    endDate: string
+  ): Promise<{ activities: Activity[]; sessions: TimeSession[] }> {
+    const db = await getDatabase();
+    const activities = await db.getAllAsync<Activity>(
+      `SELECT * FROM activities
+       WHERE user_id = ? AND deleted_at IS NULL AND activity_date >= ? AND activity_date <= ?
+       ORDER BY activity_date DESC, created_at DESC;`,
+      userId,
+      startDate,
+      endDate
+    );
+    if (activities.length === 0) {
+      return { activities: [], sessions: [] };
+    }
+    const placeholders = activities.map(() => '?').join(',');
+    const sessionRows = await db.getAllAsync<TimeSessionRow>(
+      `SELECT * FROM time_sessions
+       WHERE user_id = ? AND deleted_at IS NULL AND activity_id IN (${placeholders});`,
+      userId,
+      ...activities.map((a) => a.id)
     );
     return {
       activities,

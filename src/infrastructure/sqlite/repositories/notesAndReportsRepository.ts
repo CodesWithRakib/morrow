@@ -28,6 +28,25 @@ export const dailyNoteRepository = {
     );
   },
 
+  async search(userId: string, query: string, limit: number = 50): Promise<DailyNote[]> {
+    const trimmed = query.trim().toLowerCase();
+    if (!trimmed) return [];
+    const term = `%${trimmed}%`;
+    const db = await getDatabase();
+    return db.getAllAsync<DailyNote>(
+      `SELECT * FROM daily_notes
+       WHERE user_id = ? AND deleted_at IS NULL
+         AND (LOWER(went_well) LIKE ? OR LOWER(needs_attention) LIKE ? OR LOWER(general_note) LIKE ?)
+       ORDER BY note_date DESC
+       LIMIT ?;`,
+      userId,
+      term,
+      term,
+      term,
+      limit
+    );
+  },
+
   async upsert(
     userId: string,
     input: {
@@ -128,6 +147,24 @@ export const savedReportRepository = {
     return db.getAllAsync<SavedReport>(
       `SELECT * FROM saved_reports WHERE user_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC;`,
       userId
+    );
+  },
+
+  async search(userId: string, query: string, limit: number = 50): Promise<SavedReport[]> {
+    const trimmed = query.trim().toLowerCase();
+    if (!trimmed) return [];
+    const term = `%${trimmed}%`;
+    const db = await getDatabase();
+    return db.getAllAsync<SavedReport>(
+      `SELECT * FROM saved_reports
+       WHERE user_id = ? AND deleted_at IS NULL
+         AND (LOWER(title) LIKE ? OR LOWER(edited_content) LIKE ?)
+       ORDER BY updated_at DESC
+       LIMIT ?;`,
+      userId,
+      term,
+      term,
+      limit
     );
   },
 

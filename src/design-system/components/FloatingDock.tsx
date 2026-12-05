@@ -19,6 +19,7 @@ export interface FloatingDockProps {
   activeTab: PrimaryTabKey;
   onSelectTab: (tab: PrimaryTabKey) => void;
   onPressCapture: () => void;
+  topSlot?: React.ReactNode;
 }
 
 function TabItem({
@@ -35,7 +36,12 @@ function TabItem({
   const { colors } = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        if (!active && Platform.OS !== 'web') {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+        }
+        onPress();
+      }}
       accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
@@ -66,6 +72,7 @@ export function FloatingDock({
   activeTab,
   onSelectTab,
   onPressCapture,
+  topSlot,
 }: FloatingDockProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -85,6 +92,7 @@ export function FloatingDock({
         { paddingBottom: Math.max(insets.bottom, SPACING.sm) },
       ]}
     >
+      {topSlot}
       <View
         style={[
           styles.dock,

@@ -79,8 +79,9 @@ describe('SQLite Persistence & Offline Outbox Integration', () => {
     const saved = await timerRepository.stopAndSave(userA, { nowMs: t0 + 1_800_000 }); // +10m work
 
     expect(saved.duration_seconds).toBe(1200);
+    // Outbox coalesces rapid updates per entity (profile + activity + time_session = 3)
     const outboxCount = await searchAndSyncRepository.getOutboxCount(userA);
-    expect(outboxCount).toBeGreaterThanOrEqual(4);
+    expect(outboxCount).toBe(3);
   });
 
   test('soft-deletes and restores activities cleanly and exports full user JSON', async () => {
@@ -198,5 +199,67 @@ describe('SQLite Persistence & Offline Outbox Integration', () => {
     useUiStore.getState().updateCaptureDraft({ title: 'User A secret draft' });
     useUiStore.getState().resetOnSignOut();
     expect(useUiStore.getState().captureDraft.title).toBe('');
+  });
+
+  test('enforces v3 performance indexes, coalesces outbox edits per entity, and supports scoped search/range queries', async () => {
+    const proj = await projectRepository.create(userA, { name: 'Roadmap', color: 'olive' });
+    await activityRepository.createQuickNote(userA, {
+      title: 'Completed item',
+      projectId: proj.id,
+      activityDate: '2026-12-04',
+      status: 'completed',
+    });
+    await activityRepository.createQuickNote(userA, {
+      title: 'Open thread item',
+      projectId: proj.id,
+      activityDate: '2026-12-05',
+      status: 'in_progress',
+    });
+
+    const inProgress = await activityRepository.listTimeline(userA, { status: 'in_progress' });
+    expect(inProgress).toHaveLength(1);
+    expect(inProgress[0]!.title).toBe('Open thread item');
+
+    const day5 = await activityRepository.listRangeRaw(userA, '2026-12-05', '2026-12-05');
+    expect(day5.activities).toHaveLength(1);
+    expect(day5.activities[0]!.title).toBe('Open thread item');
+
+    // Coalescing: 3 rapid note saves on same date create only 1 pending outbox mutation for that note
+    const beforeOutbox = await searchAndSyncRepository.getOutboxCount(userA);
+    await dailyNoteRepository.upsert(userA, {
+      noteDate: '2026-12-05',
+      wentWell: 'Draft 1',
+      needsAttention: '',
+      generalNote: '',
+    });
+    await dailyNoteRepository.upsert(userA, {
+      noteDate: '2026-12-05',
+      wentWell: 'Draft 2',
+      needsAttention: 'Follow up QA',
+      generalNote: '',
+    });
+    await dailyNoteRepository.upsert(userA, {
+      noteDate: '2026-12-05',
+      wentWell: 'Final reflection win',
+      needsAttention: 'Follow up QA',
+      generalNote: '',
+    });
+    const afterOutbox = await searchAndSyncRepository.getOutboxCount(userA);
+    expect(afterOutbox).toBe(beforeOutbox + 1);
+
+    const noteMatches = await dailyNoteRepository.search(userA, 'reflection win');
+    expect(noteMatches).toHaveLength(1);
+    expect(await dailyNoteRepository.search(userB, 'reflection win')).toHaveLength(0);
+
+    await savedReportRepository.save(userA, {
+      reportType: 'daily',
+      title: 'Client Milestone Summary',
+      startDate: '2026-12-05',
+      endDate: '2026-12-05',
+      generatedContent: 'Baseline text',
+      editedContent: 'Delivered milestone summary',
+    });
+    expect(await savedReportRepository.search(userA, 'milestone')).toHaveLength(1);
+    expect(await savedReportRepository.search(userB, 'milestone')).toHaveLength(0);
   });
 });

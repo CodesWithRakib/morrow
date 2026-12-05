@@ -17,9 +17,11 @@ import { CaptureSheet } from '@/features/capture/CaptureSheet';
 import { AuthAndSyncProvider } from '@/features/shared/useAuthAndSync';
 import { useUiStore } from '@/features/shared/uiStore';
 import { AppErrorBoundary } from '@/shared/components/AppErrorBoundary';
+import { useReducedMotionPreference } from '@/shared/hooks/useReducedMotionPreference';
 
 function RootStackShell() {
   const { isDark, colors } = useTheme();
+  const reducedMotion = useReducedMotionPreference();
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -27,7 +29,7 @@ function RootStackShell() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.canvas },
-          animation: 'fade_from_bottom',
+          animation: reducedMotion ? 'none' : 'fade_from_bottom',
         }}
       />
       <CaptureSheet />

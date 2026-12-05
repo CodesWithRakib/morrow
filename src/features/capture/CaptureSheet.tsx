@@ -26,7 +26,10 @@ export function CaptureSheet() {
 
   const open = useUiStore((s) => s.captureSheetOpen);
   const close = useUiStore((s) => s.closeCaptureSheet);
-  const draft = useUiStore((s) => s.captureDraft);
+  const mode = useUiStore((s) => s.captureDraft.mode);
+  const title = useUiStore((s) => s.captureDraft.title);
+  const projectId = useUiStore((s) => s.captureDraft.projectId);
+  const status = useUiStore((s) => s.captureDraft.status);
   const updateDraft = useUiStore((s) => s.updateCaptureDraft);
   const resetDraft = useUiStore((s) => s.resetCaptureDraft);
   const showToast = useUiStore((s) => s.showToast);
@@ -49,9 +52,9 @@ export function CaptureSheet() {
   const handleSaveQuickNote = async () => {
     if (!user) return;
     const parsed = quickNoteSchema.safeParse({
-      title: draft.title,
-      projectId: draft.projectId,
-      status: draft.status,
+      title,
+      projectId,
+      status,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Enter a title.');
@@ -74,6 +77,7 @@ export function CaptureSheet() {
       queryClient.invalidateQueries({ queryKey: ['activities'] });
       queryClient.invalidateQueries({ queryKey: ['today'] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       showToast({ message: 'Work moment remembered.', tone: 'success' });
       triggerSync();
@@ -87,8 +91,8 @@ export function CaptureSheet() {
   const handleStartTimer = async () => {
     if (!user) return;
     const parsed = startTimerSchema.safeParse({
-      title: draft.title,
-      projectId: draft.projectId,
+      title,
+      projectId,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Enter an activity title.');
@@ -102,6 +106,9 @@ export function CaptureSheet() {
         title: parsed.data.title,
         projectId: parsed.data.projectId ?? null,
       });
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+      }
       resetDraft();
       close();
       queryClient.invalidateQueries({ queryKey: ['activeTimer'] });
@@ -122,8 +129,8 @@ export function CaptureSheet() {
     router.push({
       pathname: '/activity/manual',
       params: {
-        prefillTitle: draft.title,
-        prefillProjectId: draft.projectId ?? '',
+        prefillTitle: title,
+        prefillProjectId: projectId ?? '',
       },
     });
   };
@@ -135,7 +142,7 @@ export function CaptureSheet() {
       icon: (
         <StickyNote
           size={15}
-          color={draft.mode === 'quick_note' ? colors.primaryOliveForeground : colors.foreground}
+          color={mode === 'quick_note' ? colors.primaryOliveForeground : colors.foreground}
         />
       ),
     },
@@ -145,7 +152,7 @@ export function CaptureSheet() {
       icon: (
         <Play
           size={15}
-          color={draft.mode === 'start_timer' ? colors.primaryOliveForeground : colors.foreground}
+          color={mode === 'start_timer' ? colors.primaryOliveForeground : colors.foreground}
         />
       ),
     },
@@ -155,7 +162,7 @@ export function CaptureSheet() {
       icon: (
         <Clock
           size={15}
-          color={draft.mode === 'manual' ? colors.primaryOliveForeground : colors.foreground}
+          color={mode === 'manual' ? colors.primaryOliveForeground : colors.foreground}
         />
       ),
     },
@@ -169,7 +176,7 @@ export function CaptureSheet() {
         {/* Mode Switcher */}
         <View style={[styles.modeBar, { backgroundColor: colors.secondarySurface }]}>
           {modes.map((m) => {
-            const selected = draft.mode === m.key;
+            const selected = mode === m.key;
             return (
               <Pressable
                 key={m.key}
@@ -202,7 +209,7 @@ export function CaptureSheet() {
           })}
         </View>
 
-        {draft.mode === 'manual' ? (
+        {mode === 'manual' ? (
           <View style={styles.manualCard}>
             <Text style={[TYPOGRAPHY.body, { color: colors.muted }]}>
               Log completed work with exact start/end times or duration, including past dates and overlap checking.
@@ -215,7 +222,7 @@ export function CaptureSheet() {
           </View>
         ) : (
           <>
-            {draft.mode === 'start_timer' && activeTimer ? (
+            {mode === 'start_timer' && activeTimer ? (
               <View
                 style={[
                   styles.activeAlert,
@@ -236,13 +243,13 @@ export function CaptureSheet() {
             ) : null}
 
             <TextField
-              label={draft.mode === 'start_timer' ? 'What are you starting?' : 'What did you work on?'}
+              label={mode === 'start_timer' ? 'What are you starting?' : 'What did you work on?'}
               placeholder={
-                draft.mode === 'start_timer'
+                mode === 'start_timer'
                   ? 'e.g., Debug webhook signature check'
                   : 'e.g., Reviewed onboarding PR and updated specs'
               }
-              value={draft.title}
+              value={title}
               onChangeText={(text) => {
                 setError(undefined);
                 updateDraft({ title: text });
@@ -250,6 +257,13 @@ export function CaptureSheet() {
               error={error}
               autoFocus={open}
               returnKeyType="done"
+              onSubmitEditing={
+                mode === 'start_timer'
+                  ? activeTimer
+                    ? undefined
+                    : handleStartTimer
+                  : handleSaveQuickNote
+              }
             />
 
             {/* Optional Project Chips */}
@@ -262,14 +276,14 @@ export function CaptureSheet() {
               >
                 <FilterChip
                   label="No project"
-                  selected={draft.projectId === null}
+                  selected={projectId === null}
                   onPress={() => updateDraft({ projectId: null })}
                 />
                 {(projectsQuery.data ?? []).map((p) => (
                   <FilterChip
                     key={p.id}
                     label={p.name}
-                    selected={draft.projectId === p.id}
+                    selected={projectId === p.id}
                     dotColor={resolveProjectColor(p.color, isDark)}
                     onPress={() => updateDraft({ projectId: p.id })}
                   />
@@ -277,26 +291,26 @@ export function CaptureSheet() {
               </ScrollView>
             </View>
 
-            {draft.mode === 'quick_note' ? (
+            {mode === 'quick_note' ? (
               <View style={styles.statusRow}>
                 <FilterChip
                   label="Completed"
-                  selected={draft.status === 'completed'}
+                  selected={status === 'completed'}
                   onPress={() => updateDraft({ status: 'completed' })}
                 />
                 <FilterChip
                   label="In progress"
-                  selected={draft.status === 'in_progress'}
+                  selected={status === 'in_progress'}
                   onPress={() => updateDraft({ status: 'in_progress' })}
                 />
               </View>
             ) : null}
 
             <PrimaryButton
-              label={draft.mode === 'start_timer' ? 'Start timer' : 'Save moment'}
+              label={mode === 'start_timer' ? 'Start timer' : 'Save moment'}
               loading={submitting}
-              disabled={draft.mode === 'start_timer' && Boolean(activeTimer)}
-              onPress={draft.mode === 'start_timer' ? handleStartTimer : handleSaveQuickNote}
+              disabled={mode === 'start_timer' && Boolean(activeTimer)}
+              onPress={mode === 'start_timer' ? handleStartTimer : handleSaveQuickNote}
             />
           </>
         )}
@@ -318,7 +332,7 @@ const styles = StyleSheet.create({
   },
   modePill: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     borderRadius: RADII.pill,
     flexDirection: 'row',
     alignItems: 'center',

@@ -177,4 +177,24 @@ export const SQLITE_MIGRATIONS: SqliteMigration[] = [
       `ALTER TABLE recent_searches_v2 RENAME TO recent_searches;`,
     ],
   },
+  {
+    version: 3,
+    name: 'performance_indexes',
+    statements: [
+      `CREATE INDEX IF NOT EXISTS idx_activities_user_active_date
+        ON activities (user_id, activity_date DESC, created_at DESC)
+        WHERE deleted_at IS NULL;`,
+      `CREATE INDEX IF NOT EXISTS idx_time_sessions_user_status
+        ON time_sessions (user_id, status, deleted_at);`,
+      `CREATE INDEX IF NOT EXISTS idx_daily_notes_user_active
+        ON daily_notes (user_id, note_date DESC)
+        WHERE deleted_at IS NULL;`,
+      `CREATE INDEX IF NOT EXISTS idx_saved_reports_user_active
+        ON saved_reports (user_id, updated_at DESC)
+        WHERE deleted_at IS NULL;`,
+      `CREATE INDEX IF NOT EXISTS idx_sync_conflicts_user_unresolved
+        ON sync_conflicts (user_id, detected_at DESC)
+        WHERE resolved_at IS NULL;`,
+    ],
+  },
 ];

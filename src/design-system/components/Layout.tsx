@@ -17,6 +17,7 @@ import { IconButton } from '@/design-system/components/Buttons';
 import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { CONTENT_MAX_WIDTH, RADII, SPACING } from '@/design-system/tokens/spacing';
 import { TYPOGRAPHY } from '@/design-system/tokens/typography';
+import { useReducedMotionPreference } from '@/shared/hooks/useReducedMotionPreference';
 
 export interface ScreenHeaderProps {
   title?: string;
@@ -137,12 +138,13 @@ export interface BottomSheetProps {
 export function BottomSheet({ visible, onClose, title, children }: BottomSheetProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotionPreference();
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={reducedMotion ? 'none' : 'slide'}
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
@@ -174,7 +176,12 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
               onPress={onClose}
             />
           </View>
-          {children}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {children}
+          </ScrollView>
         </View>
       </KeyboardAvoidingView>
     </Modal>

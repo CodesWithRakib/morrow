@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { forwardRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -19,17 +19,24 @@ export interface TextFieldProps extends TextInputProps {
   containerStyle?: ViewStyle;
 }
 
-export function TextField({
-  label,
-  error,
-  helperText,
-  rightElement,
-  containerStyle,
-  style,
-  onFocus,
-  onBlur,
-  ...rest
-}: TextFieldProps) {
+type TextInputInstance = React.ComponentRef<typeof TextInput>;
+
+export const TextField = forwardRef<TextInputInstance, TextFieldProps>(function TextField(
+  {
+    label,
+    error,
+    helperText,
+    rightElement,
+    containerStyle,
+    style,
+    onFocus,
+    onBlur,
+    accessibilityLabel,
+    accessibilityHint,
+    ...rest
+  },
+  ref
+) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
 
@@ -54,6 +61,9 @@ export function TextField({
         ]}
       >
         <TextInput
+          ref={ref}
+          accessibilityLabel={accessibilityLabel ?? label}
+          accessibilityHint={accessibilityHint ?? helperText}
           placeholderTextColor={colors.muted}
           style={[
             TYPOGRAPHY.bodyLarge,
@@ -85,7 +95,7 @@ export function TextField({
       ) : null}
     </View>
   );
-}
+});
 
 export interface TextAreaProps extends TextInputProps {
   label?: string;
@@ -95,17 +105,22 @@ export interface TextAreaProps extends TextInputProps {
   containerStyle?: ViewStyle;
 }
 
-export function TextArea({
-  label,
-  error,
-  helperText,
-  minHeight = 104,
-  containerStyle,
-  style,
-  onFocus,
-  onBlur,
-  ...rest
-}: TextAreaProps) {
+export const TextArea = forwardRef<TextInputInstance, TextAreaProps>(function TextArea(
+  {
+    label,
+    error,
+    helperText,
+    minHeight = 104,
+    containerStyle,
+    style,
+    onFocus,
+    onBlur,
+    accessibilityLabel,
+    accessibilityHint,
+    ...rest
+  },
+  ref
+) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
 
@@ -121,8 +136,11 @@ export function TextArea({
         <Text style={[TYPOGRAPHY.label, { color: colors.foreground }]}>{label}</Text>
       ) : null}
       <TextInput
+        ref={ref}
         multiline
         textAlignVertical="top"
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityHint={accessibilityHint ?? helperText}
         placeholderTextColor={colors.muted}
         style={[
           TYPOGRAPHY.bodyLarge,
@@ -157,7 +175,7 @@ export function TextArea({
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrapper: {

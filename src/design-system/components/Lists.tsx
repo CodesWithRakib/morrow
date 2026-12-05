@@ -7,7 +7,11 @@ import { resolveProjectColor } from '@/design-system/tokens/colors';
 import { RADII, SPACING, TOUCH_TARGET } from '@/design-system/tokens/spacing';
 import { TABULAR_NUMS_STYLE, TYPOGRAPHY } from '@/design-system/tokens/typography';
 import type { ActivityWithDetails, ProjectWithStats } from '@/domain/entities';
-import { formatDateHeading, formatTimeOfDay } from '@/shared/utils/dates';
+import {
+  formatDateHeading,
+  formatDurationCompact,
+  formatTimeOfDay,
+} from '@/shared/utils/dates';
 
 export interface DateHeaderProps {
   date: string;
@@ -15,7 +19,11 @@ export interface DateHeaderProps {
   todayStr?: string;
 }
 
-export function DateHeader({ date, totalSeconds, todayStr }: DateHeaderProps) {
+export const DateHeader = React.memo(function DateHeader({
+  date,
+  totalSeconds,
+  todayStr,
+}: DateHeaderProps) {
   const { colors } = useTheme();
   return (
     <View style={[styles.dateHeader, { borderBottomColor: colors.border }]}>
@@ -27,7 +35,7 @@ export function DateHeader({ date, totalSeconds, todayStr }: DateHeaderProps) {
       ) : null}
     </View>
   );
-}
+});
 
 export interface ActivityRowProps {
   activity: ActivityWithDetails;
@@ -73,7 +81,7 @@ function HighlightedTitle({
   );
 }
 
-export function ActivityRow({
+export const ActivityRow = React.memo(function ActivityRow({
   activity,
   onPress,
   showDivider = true,
@@ -84,12 +92,17 @@ export function ActivityRow({
     ? resolveProjectColor(activity.project.color, isDark)
     : null;
   const timeLabel = formatTimeOfDay(activity.created_at);
+  const spokenDuration =
+    activity.total_duration_seconds > 0
+      ? `, ${formatDurationCompact(activity.total_duration_seconds)}`
+      : ', note';
+  const spokenStatus = activity.status === 'in_progress' ? ', in progress' : '';
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${activity.title}${activity.project ? `, project ${activity.project.name}` : ''}${activity.total_duration_seconds > 0 ? `, ${activity.total_duration_seconds} seconds` : ''}`}
+      accessibilityLabel={`${activity.title}${activity.project ? `, project ${activity.project.name}` : ''}${timeLabel ? `, at ${timeLabel}` : ''}${spokenDuration}${spokenStatus}`}
       style={({ pressed }) => [
         styles.activityRow,
         showDivider && { borderBottomWidth: 1, borderBottomColor: colors.border },
@@ -145,7 +158,7 @@ export function ActivityRow({
       </View>
     </Pressable>
   );
-}
+});
 
 export interface ProjectRowProps {
   project: ProjectWithStats;
@@ -153,7 +166,11 @@ export interface ProjectRowProps {
   showDivider?: boolean;
 }
 
-export function ProjectRow({ project, onPress, showDivider = true }: ProjectRowProps) {
+export const ProjectRow = React.memo(function ProjectRow({
+  project,
+  onPress,
+  showDivider = true,
+}: ProjectRowProps) {
   const { colors, isDark } = useTheme();
   const swatch = resolveProjectColor(project.color, isDark);
 
@@ -161,7 +178,7 @@ export function ProjectRow({ project, onPress, showDivider = true }: ProjectRowP
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Project ${project.name}, ${project.activity_count} activities`}
+      accessibilityLabel={`Project ${project.name}, ${project.activity_count} activities, ${formatDurationCompact(project.total_duration_seconds)}${project.last_activity_date ? `, last active ${project.last_activity_date}` : ''}`}
       style={({ pressed }) => [
         styles.projectRow,
         showDivider && { borderBottomWidth: 1, borderBottomColor: colors.border },
@@ -195,7 +212,7 @@ export function ProjectRow({ project, onPress, showDivider = true }: ProjectRowP
       </View>
     </Pressable>
   );
-}
+});
 
 export interface ReportSectionProps {
   title: string;

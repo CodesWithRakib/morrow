@@ -22,6 +22,7 @@ import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { RADII, SPACING } from '@/design-system/tokens/spacing';
 import { TYPOGRAPHY } from '@/design-system/tokens/typography';
 import { useUiStore } from '@/features/shared/uiStore';
+import { useReducedMotionPreference } from '@/shared/hooks/useReducedMotionPreference';
 
 export interface EmptyStateProps {
   illustration: IllustrationName;
@@ -190,12 +191,13 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const { colors } = useTheme();
+  const reducedMotion = useReducedMotionPreference();
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
+      animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={onCancel}
     >
       <View style={[styles.dialogBackdrop, { backgroundColor: colors.scrim }]}>
@@ -280,8 +282,15 @@ export function ToastHost() {
               current.onAction?.();
               dismiss(current.id);
             }}
+            accessibilityRole="button"
+            accessibilityLabel={current.actionLabel}
             hitSlop={10}
-            style={{ paddingHorizontal: SPACING.sm, paddingVertical: 4 }}
+            style={{
+              minHeight: 40,
+              justifyContent: 'center',
+              paddingHorizontal: SPACING.sm,
+              paddingVertical: 4,
+            }}
           >
             <Text style={[TYPOGRAPHY.label, { color: colors.clayAccent, fontWeight: '700' }]}>
               {current.actionLabel}

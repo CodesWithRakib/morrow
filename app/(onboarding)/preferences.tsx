@@ -11,6 +11,11 @@ import { TYPOGRAPHY } from '@/design-system/tokens/typography';
 import type { WorkType, WorkingStyle } from '@/domain/entities';
 import { useAuth } from '@/features/shared/useAuthAndSync';
 import { useUiStore } from '@/features/shared/uiStore';
+import {
+  requestNotificationPermissionContextually,
+  syncReminderSchedules,
+} from '@/infrastructure/notifications/notificationScheduler';
+import { reminderRepository } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
 import { profileRepository } from '@/infrastructure/sqlite/repositories/profileRepository';
 
 const WORK_TYPE_OPTIONS: { value: WorkType; label: string }[] = [
@@ -40,17 +45,32 @@ export default function WorkPreferencesScreen() {
   const { user } = useAuth();
   const draft = useUiStore((s) => s.onboardingDraft);
   const updateDraft = useUiStore((s) => s.updateOnboardingDraft);
+  const showToast = useUiStore((s) => s.showToast);
 
   const proceed = async () => {
-    if (user) {
-      await profileRepository.updateProfile(user.id, {
-        work_type: draft.workType,
-        working_style: draft.workingStyle,
-        daily_target_minutes: draft.dailyTargetMinutes,
+    try {
+      if (user) {
+        await profileRepository.updateProfile(user.id, {
+          work_type: draft.workType,
+          working_style: draft.workingStyle,
+          daily_target_minutes: draft.dailyTargetMinutes,
+        });
+        if (draft.dailyReminderEnabled) {
+          const saved = await reminderRepository.upsert(user.id, 'daily_log', { enabled: true });
+          const perm = await requestNotificationPermissionContextually().catch(() => 'denied' as const);
+          if (perm === 'granted') {
+            await syncReminderSchedules([saved]).catch(() => undefined);
+          }
+        }
+        router.push('/(onboarding)/first-project');
+      } else {
+        router.push('/(auth)/auth');
+      }
+    } catch (e) {
+      showToast({
+        message: e instanceof Error ? e.message : 'Unable to save preferences.',
+        tone: 'danger',
       });
-      router.push('/(onboarding)/first-project');
-    } else {
-      router.push('/(auth)/auth');
     }
   };
 
@@ -76,6 +96,9 @@ export default function WorkPreferencesScreen() {
           <BrandIllustration name="onboarding" width={240} height={110} />
         </View>
 
+        <Text style={[TYPOGRAPHY.micro, { color: colors.muted, letterSpacing: 0.6 }]}>
+          STEP 1 OF 2 · PREFERENCES
+        </Text>
         <EditorialTitle
           title="How do you work?"
           subtitle="Optional details to tailor your Today summary and reports. Change anytime."

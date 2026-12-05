@@ -56,12 +56,20 @@ export default function ActivityDetailScreen() {
   };
 
   const handleCopy = async () => {
-    await Clipboard.setStringAsync(buildShareSummary());
-    showToast({ message: 'Activity details copied.', tone: 'success' });
+    try {
+      await Clipboard.setStringAsync(buildShareSummary());
+      showToast({ message: 'Activity details copied.', tone: 'success' });
+    } catch {
+      showToast({ message: 'Unable to copy to clipboard.', tone: 'danger' });
+    }
   };
 
   const handleShare = async () => {
-    await Share.share({ message: buildShareSummary() });
+    try {
+      await Share.share({ message: buildShareSummary() });
+    } catch {
+      showToast({ message: 'Unable to open share dialog.', tone: 'danger' });
+    }
   };
 
   const handleStartTimerForActivity = async () => {
@@ -85,25 +93,39 @@ export default function ActivityDetailScreen() {
   const handleDelete = async () => {
     if (!user || !activity) return;
     setConfirmDelete(false);
-    await activityRepository.softDelete(user.id, activity.id);
-    queryClient.invalidateQueries({ queryKey: ['activities'] });
-    queryClient.invalidateQueries({ queryKey: ['today'] });
-    queryClient.invalidateQueries({ queryKey: ['projects'] });
-    queryClient.invalidateQueries({ queryKey: ['reports'] });
-    triggerSync();
-    showToast({
-      message: 'Activity deleted.',
-      tone: 'default',
-      actionLabel: 'Undo',
-      onAction: async () => {
-        await activityRepository.restoreDeleted(user.id, activity.id);
-        queryClient.invalidateQueries({ queryKey: ['activities'] });
-        queryClient.invalidateQueries({ queryKey: ['today'] });
-        queryClient.invalidateQueries({ queryKey: ['reports'] });
-        triggerSync();
-      },
-    });
-    router.back();
+    try {
+      await activityRepository.softDelete(user.id, activity.id);
+      queryClient.invalidateQueries({ queryKey: ['activities'] });
+      queryClient.invalidateQueries({ queryKey: ['today'] });
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      triggerSync();
+      showToast({
+        message: 'Activity deleted.',
+        tone: 'default',
+        actionLabel: 'Undo',
+        onAction: async () => {
+          try {
+            await activityRepository.restoreDeleted(user.id, activity.id);
+            queryClient.invalidateQueries({ queryKey: ['activities'] });
+            queryClient.invalidateQueries({ queryKey: ['today'] });
+            queryClient.invalidateQueries({ queryKey: ['projects'] });
+            queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
+            queryClient.invalidateQueries({ queryKey: ['reports'] });
+            triggerSync();
+          } catch {
+            showToast({ message: 'Unable to restore activity.', tone: 'danger' });
+          }
+        },
+      });
+      router.back();
+    } catch (e) {
+      showToast({
+        message: e instanceof Error ? e.message : 'Unable to delete activity.',
+        tone: 'danger',
+      });
+    }
   };
 
   return (

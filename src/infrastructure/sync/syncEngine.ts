@@ -22,6 +22,19 @@ export interface SyncRunResult {
   pendingCount: number;
   status: 'synced' | 'offline' | 'local_only' | 'error';
   message?: string;
+  changedEntities?: SyncEntityType[];
+}
+
+function isTransportFailure(message: string): boolean {
+  const m = message.toLowerCase();
+  return (
+    m.includes('network request failed') ||
+    m.includes('failed to fetch') ||
+    m.includes('network error') ||
+    m.includes('timed out') ||
+    m.includes('timeout') ||
+    m.includes('socket')
+  );
 }
 
 const PULL_TABLES: SyncEntityType[] = [
@@ -108,6 +121,7 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
     let pushedCount = 0;
     let pulledCount = 0;
     let conflictCount = 0;
+    const changedSet = new Set<SyncEntityType>();
 
     try {
       const nowIso = new Date().toISOString();
@@ -145,10 +159,26 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
             error.message,
             item.id
           );
+          // Abort remaining outbox items immediately when connectivity drops mid-sync
+          // so child records are not marked failed or burned through retry attempts.
+          if (isTransportFailure(error.message)) {
+            const remainingRow = await db.getFirstAsync<{ cnt: number }>(
+              `SELECT COUNT(*) AS cnt FROM sync_outbox WHERE user_id = ? AND status IN ('pending', 'processing');`,
+              userId
+            );
+            return {
+              pushedCount,
+              pulledCount,
+              conflictCount,
+              pendingCount: Number(remainingRow?.cnt ?? 0),
+              status: 'offline',
+              message: error.message,
+            };
+          }
         }
       }
 
-      // Incremental Pull
+      // Incremental Pull: fetch metadata & pending outbox keys once before looping
       const meta = await db.getFirstAsync<{ last_sync_at: string | null }>(
         `SELECT last_sync_at FROM sync_metadata WHERE user_id = ?;`,
         userId
@@ -156,6 +186,19 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
       const cursor = meta?.last_sync_at ?? '1970-01-01T00:00:00.000Z';
       let maxSeenUpdatedAt = cursor;
 
+      const pendingOutboxRows = await db.getAllAsync<{
+        entity_type: SyncEntityType;
+        entity_id: string;
+      }>(
+        `SELECT DISTINCT entity_type, entity_id FROM sync_outbox
+         WHERE user_id = ? AND status = 'pending';`,
+        userId
+      );
+      const pendingEntityKeys = new Set(
+        pendingOutboxRows.map((p) => `${p.entity_type}:${p.entity_id}`)
+      );
+
+      const pulledByTable: { table: SyncEntityType; rows: Record<string, unknown>[] }[] = [];
       for (const table of PULL_TABLES) {
         const ownerCol = table === 'profiles' ? 'id' : 'user_id';
         const { data: rows, error } = await supabase
@@ -165,96 +208,98 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
           .gt('updated_at', cursor)
           .order('updated_at', { ascending: true });
 
-        if (error || !rows) continue;
-
-        for (const remote of rows as Record<string, unknown>[]) {
-          const id = String(remote.id);
-          const remoteUpdatedAt = String(remote.updated_at ?? '');
-          const remoteVersion = Number(remote.version ?? 1);
-          if (remoteUpdatedAt > maxSeenUpdatedAt) {
-            maxSeenUpdatedAt = remoteUpdatedAt;
-          }
-
-          const pendingForEntity = await db.getFirstAsync<{ id: string }>(
-            `SELECT id FROM sync_outbox WHERE user_id = ? AND entity_type = ? AND entity_id = ? AND status = 'pending' LIMIT 1;`,
-            userId,
-            table,
-            id
-          );
-
-          const localRow = await db.getFirstAsync<{ updated_at: string; version: number }>(
-            `SELECT updated_at, version FROM ${table} WHERE id = ?;`,
-            id
-          );
-
-          const decision = classifyRemoteMerge({
-            hasPendingLocalOutbox: Boolean(pendingForEntity),
-            localUpdatedAt: localRow?.updated_at ?? null,
-            remoteUpdatedAt,
-            localVersion: localRow?.version ?? null,
-            remoteVersion,
-          });
-
-          if (decision === 'preserve_conflict') {
-            const localFull = await db.getFirstAsync<Record<string, unknown>>(
-              `SELECT * FROM ${table} WHERE id = ?;`,
-              id
-            );
-            const existingConflict = await db.getFirstAsync<{ id: string }>(
-              `SELECT id FROM sync_conflicts
-               WHERE user_id = ? AND entity_type = ? AND entity_id = ? AND resolved_at IS NULL
-               LIMIT 1;`,
-              userId,
-              table,
-              id
-            );
-            const nowConflictIso = new Date().toISOString();
-            if (existingConflict) {
-              await db.runAsync(
-                `UPDATE sync_conflicts
-                 SET local_payload_json = ?, server_payload_json = ?, detected_at = ?
-                 WHERE id = ?;`,
-                JSON.stringify(localFull ?? {}),
-                JSON.stringify(remote),
-                nowConflictIso,
-                existingConflict.id
-              );
-            } else {
-              await db.runAsync(
-                `INSERT INTO sync_conflicts (
-                  id, user_id, entity_type, entity_id, local_payload_json, server_payload_json, detected_at, resolved_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);`,
-                generateUuid(),
-                userId,
-                table,
-                id,
-                JSON.stringify(localFull ?? {}),
-                JSON.stringify(remote),
-                nowConflictIso
-              );
-            }
-            conflictCount += 1;
-            continue;
-          }
-
-          if (decision === 'apply_remote') {
-            await applyRemoteRowToSqlite(db, table, remote);
-            pulledCount += 1;
-          }
+        if (!error && rows && rows.length > 0) {
+          pulledByTable.push({ table, rows: rows as Record<string, unknown>[] });
         }
       }
 
-      const syncNowIso = new Date().toISOString();
-      await db.runAsync(
-        `INSERT INTO sync_metadata (id, user_id, last_sync_at, sync_cursor, updated_at)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET last_sync_at = excluded.last_sync_at, sync_cursor = excluded.sync_cursor, updated_at = excluded.updated_at;`,
-        generateUuid(),
-        userId,
-        maxSeenUpdatedAt,
-        maxSeenUpdatedAt,
-        syncNowIso
-      );
+      await db.withTransactionAsync(async () => {
+        for (const { table, rows } of pulledByTable) {
+          for (const remote of rows) {
+            const id = String(remote.id);
+            const remoteUpdatedAt = String(remote.updated_at ?? '');
+            const remoteVersion = Number(remote.version ?? 1);
+            if (remoteUpdatedAt > maxSeenUpdatedAt) {
+              maxSeenUpdatedAt = remoteUpdatedAt;
+            }
+
+            const hasPendingLocalOutbox = pendingEntityKeys.has(`${table}:${id}`);
+            const localRow = await db.getFirstAsync<{ updated_at: string; version: number }>(
+              `SELECT updated_at, version FROM ${table} WHERE id = ?;`,
+              id
+            );
+
+            const decision = classifyRemoteMerge({
+              hasPendingLocalOutbox,
+              localUpdatedAt: localRow?.updated_at ?? null,
+              remoteUpdatedAt,
+              localVersion: localRow?.version ?? null,
+              remoteVersion,
+            });
+
+            if (decision === 'preserve_conflict') {
+              const localFull = await db.getFirstAsync<Record<string, unknown>>(
+                `SELECT * FROM ${table} WHERE id = ?;`,
+                id
+              );
+              const existingConflict = await db.getFirstAsync<{ id: string }>(
+                `SELECT id FROM sync_conflicts
+                 WHERE user_id = ? AND entity_type = ? AND entity_id = ? AND resolved_at IS NULL
+                 LIMIT 1;`,
+                userId,
+                table,
+                id
+              );
+              const nowConflictIso = new Date().toISOString();
+              if (existingConflict) {
+                await db.runAsync(
+                  `UPDATE sync_conflicts
+                   SET local_payload_json = ?, server_payload_json = ?, detected_at = ?
+                   WHERE id = ?;`,
+                  JSON.stringify(localFull ?? {}),
+                  JSON.stringify(remote),
+                  nowConflictIso,
+                  existingConflict.id
+                );
+              } else {
+                await db.runAsync(
+                  `INSERT INTO sync_conflicts (
+                    id, user_id, entity_type, entity_id, local_payload_json, server_payload_json, detected_at, resolved_at
+                  ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);`,
+                  generateUuid(),
+                  userId,
+                  table,
+                  id,
+                  JSON.stringify(localFull ?? {}),
+                  JSON.stringify(remote),
+                  nowConflictIso
+                );
+              }
+              conflictCount += 1;
+              changedSet.add(table);
+              continue;
+            }
+
+            if (decision === 'apply_remote') {
+              await applyRemoteRowToSqlite(db, table, remote);
+              pulledCount += 1;
+              changedSet.add(table);
+            }
+          }
+        }
+
+        const syncNowIso = new Date().toISOString();
+        await db.runAsync(
+          `INSERT INTO sync_metadata (id, user_id, last_sync_at, sync_cursor, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET last_sync_at = excluded.last_sync_at, sync_cursor = excluded.sync_cursor, updated_at = excluded.updated_at;`,
+          generateUuid(),
+          userId,
+          maxSeenUpdatedAt,
+          maxSeenUpdatedAt,
+          syncNowIso
+        );
+      });
 
       const remainingRow = await db.getFirstAsync<{ cnt: number }>(
         `SELECT COUNT(*) AS cnt FROM sync_outbox WHERE user_id = ? AND status IN ('pending', 'processing');`,
@@ -267,6 +312,7 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
         conflictCount,
         pendingCount: Number(remainingRow?.cnt ?? 0),
         status: 'synced',
+        changedEntities: Array.from(changedSet),
       };
     } catch (err) {
       logger.error('Sync run failed', err);
