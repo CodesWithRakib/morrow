@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Archive, ArchiveRestore, BarChart2, Edit3 } from 'lucide-react-native';
-import React from 'react';
+import { Archive, ArchiveRestore, BarChart2, Edit3, Trash2 } from 'lucide-react-native';
+import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { IconButton, SecondaryButton } from '@/design-system/components/Buttons';
 import {
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   LoadingSkeleton,
@@ -29,6 +30,7 @@ export default function ProjectDetailScreen() {
   const { colors, isDark } = useTheme();
   const { user, triggerSync } = useAuth();
   const showToast = useUiStore((s) => s.showToast);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const projectQuery = useQuery({
     queryKey: ['projects', 'detail', user?.id, id],
@@ -58,7 +60,26 @@ export default function ProjectDetailScreen() {
       showToast({ message: 'Project restored to active.', tone: 'success' });
     }
     queryClient.invalidateQueries({ queryKey: ['projects'] });
+    queryClient.invalidateQueries({ queryKey: ['reports'] });
     triggerSync();
+  };
+
+  const handleDeleteEmpty = async () => {
+    if (!user || !project) return;
+    setConfirmDeleteOpen(false);
+    try {
+      await projectRepository.deleteIfEmpty(user.id, project.id);
+      queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      triggerSync();
+      showToast({ message: 'Empty project deleted.', tone: 'default' });
+      router.back();
+    } catch (e) {
+      showToast({
+        message: e instanceof Error ? e.message : 'Unable to delete project.',
+        tone: 'warning',
+      });
+    }
   };
 
   return (
@@ -174,8 +195,26 @@ export default function ProjectDetailScreen() {
               ))
             )}
           </View>
+
+          {project.activity_count === 0 ? (
+            <SecondaryButton
+              label="Delete empty project"
+              leftIcon={<Trash2 size={16} color={colors.danger} />}
+              onPress={() => setConfirmDeleteOpen(true)}
+            />
+          ) : null}
         </View>
       )}
+
+      <ConfirmDialog
+        visible={confirmDeleteOpen}
+        title="Delete empty project?"
+        message="This project has no recorded activities and will be removed."
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={handleDeleteEmpty}
+      />
     </ScreenContainer>
   );
 }

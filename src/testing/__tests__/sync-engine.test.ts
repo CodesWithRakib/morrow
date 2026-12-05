@@ -1,4 +1,5 @@
 import { runMigrations, setTestDatabaseExecutor } from '@/infrastructure/sqlite/database';
+import { activityRepository } from '@/infrastructure/sqlite/repositories/activityRepository';
 import {
   searchAndSyncRepository,
 } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
@@ -121,5 +122,95 @@ describe('Sync Engine Outbox & Conflict Integration', () => {
     // Resolve using local choice
     await syncEngine.resolveConflict(userId, conflicts[0]!, 'keep_local');
     expect(await searchAndSyncRepository.listConflicts(userId)).toHaveLength(0);
+  });
+
+  test('deduplicates repeated conflict detection and preserves child time_sessions when remote activity updates', async () => {
+    const { activity, session } = await activityRepository.createManualEntry(userId, {
+      title: 'Initial Synced Task',
+      activityDate: '2026-12-05',
+      startedAt: '2026-12-05T09:00:00.000Z',
+      endedAt: '2026-12-05T10:00:00.000Z',
+      durationSeconds: 3600,
+    });
+
+    // Initial sync drains outbox cleanly
+    await syncEngine.syncNow(userId);
+    expect(await searchAndSyncRepository.getOutboxCount(userId)).toBe(0);
+
+    // Pull remote update to activity (version 2) -> ON CONFLICT DO UPDATE must NOT cascade-delete session
+    mockFrom.mockImplementation((table: string) => ({
+      upsert: mockUpsert,
+      select: () => ({
+        eq: () => ({
+          gt: () => ({
+            order: async () => {
+              if (table === 'activities') {
+                return {
+                  data: [
+                    {
+                      ...activity,
+                      title: 'Remote Updated Title',
+                      version: 2,
+                      updated_at: '2099-01-01T00:00:00.000Z',
+                    },
+                  ],
+                  error: null,
+                };
+              }
+              return { data: [], error: null };
+            },
+          }),
+        }),
+      }),
+    }));
+
+    const pullRes = await syncEngine.syncNow(userId);
+    expect(pullRes.pulledCount).toBe(1);
+
+    const hydrated = await activityRepository.getById(userId, activity.id);
+    expect(hydrated?.title).toBe('Remote Updated Title');
+    expect(hydrated?.sessions).toHaveLength(1);
+    expect(hydrated?.sessions[0]?.id).toBe(session.id);
+
+    // Now test conflict deduplication across two consecutive sync attempts
+    await activityRepository.updateActivity(userId, activity.id, 2, {
+      title: 'Local Conflict Title',
+      projectId: null,
+      activityDate: '2026-12-05',
+      status: 'completed',
+      description: '',
+    });
+
+    mockUpsert.mockResolvedValue({ error: { message: 'Temporary push block' } });
+    mockFrom.mockImplementation((table: string) => ({
+      upsert: mockUpsert,
+      select: () => ({
+        eq: () => ({
+          gt: () => ({
+            order: async () => {
+              if (table === 'activities') {
+                return {
+                  data: [
+                    {
+                      ...activity,
+                      title: 'Remote Conflict v4',
+                      version: 4,
+                      updated_at: '2099-02-01T00:00:00.000Z',
+                    },
+                  ],
+                  error: null,
+                };
+              }
+              return { data: [], error: null };
+            },
+          }),
+        }),
+      }),
+    }));
+
+    await syncEngine.syncNow(userId);
+    await syncEngine.syncNow(userId);
+    const conflicts = await searchAndSyncRepository.listConflicts(userId);
+    expect(conflicts).toHaveLength(1);
   });
 });

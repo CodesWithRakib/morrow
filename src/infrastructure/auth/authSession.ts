@@ -72,15 +72,45 @@ function resolveDisplayNameFromUser(user: User, fallbackName?: string): string {
 async function hydrateSupabaseUser(user: User, fallbackName?: string): Promise<AuthSessionUser> {
   const displayName = resolveDisplayNameFromUser(user, fallbackName);
   const email = user.email ?? '';
-  await profileRepository.ensureProfile({
-    id: user.id,
-    displayName,
-    email,
-  });
+
+  const localExisting = await profileRepository.getById(user.id);
+  if (!localExisting) {
+    const supabase = getSupabaseClient();
+    if (supabase && typeof supabase.from === 'function') {
+      try {
+        const { data: remoteProfile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (remoteProfile) {
+          await profileRepository.seedFromRemote({
+            ...remoteProfile,
+            onboarding_completed: Boolean(remoteProfile.onboarding_completed),
+          });
+          return {
+            id: user.id,
+            email,
+            displayName: remoteProfile.display_name || displayName,
+            mode: 'supabase',
+          };
+        }
+      } catch {
+        // Offline or network hiccup: fall back safely to local profile creation
+      }
+    }
+
+    await profileRepository.ensureProfile({
+      id: user.id,
+      displayName,
+      email,
+    });
+  }
+
   return {
     id: user.id,
     email,
-    displayName,
+    displayName: localExisting?.display_name || displayName,
     mode: 'supabase',
   };
 }

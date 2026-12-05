@@ -13,7 +13,7 @@ import {
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FilterChip, PrimaryButton, SecondaryButton } from '@/design-system/components/Buttons';
-import { ConfirmDialog, SyncIndicator } from '@/design-system/components/Feedback';
+import { SyncIndicator } from '@/design-system/components/Feedback';
 import { TextField } from '@/design-system/components/Inputs';
 import { ScreenContainer, ScreenHeader } from '@/design-system/components/Layout';
 import { SectionHeading } from '@/design-system/components/Typography';
@@ -395,14 +395,6 @@ export default function ProfileSettingsScreen() {
           }}
         />
       </View>
-
-      <ConfirmDialog
-        visible={false}
-        title=""
-        message=""
-        onCancel={() => undefined}
-        onConfirm={() => undefined}
-      />
     </ScreenContainer>
   );
 }

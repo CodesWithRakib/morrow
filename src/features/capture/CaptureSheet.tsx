@@ -74,6 +74,7 @@ export function CaptureSheet() {
       queryClient.invalidateQueries({ queryKey: ['activities'] });
       queryClient.invalidateQueries({ queryKey: ['today'] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       showToast({ message: 'Work moment remembered.', tone: 'success' });
       triggerSync();
     } catch (e) {

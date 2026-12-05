@@ -89,6 +89,7 @@ export default function ActivityDetailScreen() {
     queryClient.invalidateQueries({ queryKey: ['activities'] });
     queryClient.invalidateQueries({ queryKey: ['today'] });
     queryClient.invalidateQueries({ queryKey: ['projects'] });
+    queryClient.invalidateQueries({ queryKey: ['reports'] });
     triggerSync();
     showToast({
       message: 'Activity deleted.',
@@ -98,6 +99,7 @@ export default function ActivityDetailScreen() {
         await activityRepository.restoreDeleted(user.id, activity.id);
         queryClient.invalidateQueries({ queryKey: ['activities'] });
         queryClient.invalidateQueries({ queryKey: ['today'] });
+        queryClient.invalidateQueries({ queryKey: ['reports'] });
         triggerSync();
       },
     });

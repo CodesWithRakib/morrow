@@ -90,6 +90,7 @@ export default function ProjectFormScreen() {
         showToast({ message: 'Project created.', tone: 'success' });
       }
       queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       triggerSync();
       router.back();
     } finally {

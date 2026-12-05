@@ -37,6 +37,47 @@ export const profileRepository = {
     return row ? mapProfileRow(row) : null;
   },
 
+  async seedFromRemote(profile: Profile): Promise<Profile> {
+    const db = await getDatabase();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `INSERT INTO profiles (
+          id, display_name, email, timezone, locale, work_type, working_style,
+          daily_target_minutes, theme_preference, week_starts_on, onboarding_completed,
+          version, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          display_name = excluded.display_name,
+          email = excluded.email,
+          timezone = excluded.timezone,
+          locale = excluded.locale,
+          work_type = excluded.work_type,
+          working_style = excluded.working_style,
+          daily_target_minutes = excluded.daily_target_minutes,
+          theme_preference = excluded.theme_preference,
+          week_starts_on = excluded.week_starts_on,
+          onboarding_completed = excluded.onboarding_completed,
+          version = excluded.version,
+          updated_at = excluded.updated_at;`,
+        profile.id,
+        profile.display_name,
+        profile.email,
+        profile.timezone,
+        profile.locale,
+        profile.work_type,
+        profile.working_style,
+        profile.daily_target_minutes,
+        profile.theme_preference,
+        profile.week_starts_on,
+        profile.onboarding_completed ? 1 : 0,
+        profile.version,
+        profile.created_at,
+        profile.updated_at
+      );
+    });
+    return profile;
+  },
+
   async ensureProfile(params: {
     id: string;
     displayName: string;

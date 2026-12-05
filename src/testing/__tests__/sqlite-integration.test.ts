@@ -1,3 +1,4 @@
+import { useUiStore } from '@/features/shared/uiStore';
 import { buildUserExportPayload } from '@/infrastructure/export/dataExporter';
 import { runMigrations, setTestDatabaseExecutor } from '@/infrastructure/sqlite/database';
 import { activityRepository } from '@/infrastructure/sqlite/repositories/activityRepository';
@@ -154,5 +155,48 @@ describe('SQLite Persistence & Offline Outbox Integration', () => {
     expect(note1.note_date).toBe('2026-12-05');
     expect(note2.note_date).toBe('2026-12-05');
     expect(note2.went_well).toBe('Second write');
+  });
+
+  test('isolates recent_searches per user, protects non-empty projects from deletion, and preserves timer sessions when editing title', async () => {
+    await searchAndSyncRepository.saveRecentSearch(userA, 'API');
+    await searchAndSyncRepository.saveRecentSearch(userB, 'API');
+    await searchAndSyncRepository.clearRecentSearches(userB);
+
+    expect(await searchAndSyncRepository.getRecentSearches(userA)).toEqual(['API']);
+    expect(await searchAndSyncRepository.getRecentSearches(userB)).toEqual([]);
+
+    const emptyProj = await projectRepository.create(userA, { name: 'Empty', color: 'clay' });
+    await projectRepository.deleteIfEmpty(userA, emptyProj.id);
+    expect(await projectRepository.getById(userA, emptyProj.id)).toBeNull();
+
+    const activeProj = await projectRepository.create(userA, { name: 'HasWork', color: 'olive' });
+    const t0 = Date.UTC(2026, 11, 5, 10, 0, 0);
+    await timerRepository.startNewTimer(userA, {
+      title: 'Original title',
+      projectId: activeProj.id,
+      nowMs: t0,
+    });
+    const stopped = await timerRepository.stopAndSave(userA, { nowMs: t0 + 90_000 });
+    await expect(projectRepository.deleteIfEmpty(userA, activeProj.id)).rejects.toThrow(
+      'must be archived'
+    );
+
+    await activityRepository.updateActivity(userA, stopped.activity_id, 2, {
+      title: 'Renamed title',
+      projectId: activeProj.id,
+      activityDate: '2026-12-05',
+      status: 'completed',
+      description: 'Updated description',
+      overrideDurationMinutes: undefined,
+    });
+
+    const reloaded = await activityRepository.getById(userA, stopped.activity_id);
+    expect(reloaded?.title).toBe('Renamed title');
+    expect(reloaded?.total_duration_seconds).toBe(90);
+    expect(reloaded?.sessions[0]?.started_at).not.toBeNull();
+
+    useUiStore.getState().updateCaptureDraft({ title: 'User A secret draft' });
+    useUiStore.getState().resetOnSignOut();
+    expect(useUiStore.getState().captureDraft.title).toBe('');
   });
 });

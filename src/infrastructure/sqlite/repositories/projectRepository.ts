@@ -227,4 +227,53 @@ export const projectRepository = {
   async restore(userId: string, projectId: string): Promise<Project> {
     return this.update(userId, projectId, { status: 'active' });
   },
+
+  async deleteIfEmpty(userId: string, projectId: string): Promise<void> {
+    const existing = await this.getById(userId, projectId);
+    if (!existing) {
+      throw new AppError('RECORD_NOT_FOUND', 'Project could not be found.');
+    }
+    if (existing.activity_count > 0) {
+      throw new AppError(
+        'PROJECT_HAS_HISTORY',
+        'Projects with recorded activities must be archived to preserve your work history.'
+      );
+    }
+
+    const now = new Date().toISOString();
+    const deletedProject: Project = {
+      id: existing.id,
+      user_id: existing.user_id,
+      name: existing.name,
+      description: existing.description,
+      project_type: existing.project_type,
+      color: existing.color,
+      status: existing.status,
+      archived_at: existing.archived_at,
+      version: existing.version + 1,
+      created_at: existing.created_at,
+      updated_at: now,
+      deleted_at: now,
+    };
+
+    const db = await getDatabase();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `UPDATE projects SET deleted_at = ?, version = ?, updated_at = ?
+         WHERE id = ? AND user_id = ?;`,
+        now,
+        deletedProject.version,
+        now,
+        projectId,
+        userId
+      );
+      await enqueueOutboxMutation(db, {
+        userId,
+        entityType: 'projects',
+        entityId: projectId,
+        operation: 'delete',
+        payload: deletedProject,
+      });
+    });
+  },
 };

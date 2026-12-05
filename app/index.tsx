@@ -5,10 +5,10 @@ import { useTheme } from '@/design-system/theme/ThemeProvider';
 import { useAuth } from '@/features/shared/useAuthAndSync';
 
 export default function EntryGate() {
-  const { isReady, user, profile } = useAuth();
+  const { isReady, user, profile, profileLoading } = useAuth();
   const { colors } = useTheme();
 
-  if (!isReady || (user && !profile)) {
+  if (!isReady || (user && profileLoading)) {
     return (
       <View
         style={{

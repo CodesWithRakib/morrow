@@ -47,6 +47,7 @@ interface UiState {
   toasts: ToastItem[];
   showToast: (toast: Omit<ToastItem, 'id'>) => void;
   dismissToast: (id: string) => void;
+  resetOnSignOut: () => void;
 }
 
 const DEFAULT_CAPTURE_DRAFT: CaptureDraft = {
@@ -99,4 +100,13 @@ export const useUiStore = create<UiState>((set) => ({
     set((state) => ({
       toasts: state.toasts.filter((t) => t.id !== id),
     })),
+
+  resetOnSignOut: () =>
+    set({
+      themePreference: 'system',
+      captureSheetOpen: false,
+      captureDraft: DEFAULT_CAPTURE_DRAFT,
+      onboardingDraft: DEFAULT_ONBOARDING_DRAFT,
+      toasts: [],
+    }),
 }));

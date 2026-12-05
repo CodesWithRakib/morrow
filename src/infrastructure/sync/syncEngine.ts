@@ -200,18 +200,39 @@ async function executeSyncNow(userId: string): Promise<SyncRunResult> {
               `SELECT * FROM ${table} WHERE id = ?;`,
               id
             );
-            await db.runAsync(
-              `INSERT INTO sync_conflicts (
-                id, user_id, entity_type, entity_id, local_payload_json, server_payload_json, detected_at, resolved_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);`,
-              generateUuid(),
+            const existingConflict = await db.getFirstAsync<{ id: string }>(
+              `SELECT id FROM sync_conflicts
+               WHERE user_id = ? AND entity_type = ? AND entity_id = ? AND resolved_at IS NULL
+               LIMIT 1;`,
               userId,
               table,
-              id,
-              JSON.stringify(localFull ?? {}),
-              JSON.stringify(remote),
-              new Date().toISOString()
+              id
             );
+            const nowConflictIso = new Date().toISOString();
+            if (existingConflict) {
+              await db.runAsync(
+                `UPDATE sync_conflicts
+                 SET local_payload_json = ?, server_payload_json = ?, detected_at = ?
+                 WHERE id = ?;`,
+                JSON.stringify(localFull ?? {}),
+                JSON.stringify(remote),
+                nowConflictIso,
+                existingConflict.id
+              );
+            } else {
+              await db.runAsync(
+                `INSERT INTO sync_conflicts (
+                  id, user_id, entity_type, entity_id, local_payload_json, server_payload_json, detected_at, resolved_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL);`,
+                generateUuid(),
+                userId,
+                table,
+                id,
+                JSON.stringify(localFull ?? {}),
+                JSON.stringify(remote),
+                nowConflictIso
+              );
+            }
             conflictCount += 1;
             continue;
           }
@@ -333,14 +354,29 @@ async function applyRemoteRowToSqlite(
   table: SyncEntityType,
   row: Record<string, unknown>
 ): Promise<void> {
+  // Use ON CONFLICT DO UPDATE rather than INSERT OR REPLACE so SQLite
+  // foreign keys never fire ON DELETE CASCADE / SET NULL on child rows.
   switch (table) {
     case 'profiles':
       await db.runAsync(
-        `INSERT OR REPLACE INTO profiles (
+        `INSERT INTO profiles (
           id, display_name, email, timezone, locale, work_type, working_style,
           daily_target_minutes, theme_preference, week_starts_on, onboarding_completed,
           version, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          display_name = excluded.display_name,
+          email = excluded.email,
+          timezone = excluded.timezone,
+          locale = excluded.locale,
+          work_type = excluded.work_type,
+          working_style = excluded.working_style,
+          daily_target_minutes = excluded.daily_target_minutes,
+          theme_preference = excluded.theme_preference,
+          week_starts_on = excluded.week_starts_on,
+          onboarding_completed = excluded.onboarding_completed,
+          version = excluded.version,
+          updated_at = excluded.updated_at;`,
         row.id,
         row.display_name,
         row.email ?? '',
@@ -359,10 +395,20 @@ async function applyRemoteRowToSqlite(
       break;
     case 'projects':
       await db.runAsync(
-        `INSERT OR REPLACE INTO projects (
+        `INSERT INTO projects (
           id, user_id, name, description, project_type, color, status, archived_at,
           version, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          description = excluded.description,
+          project_type = excluded.project_type,
+          color = excluded.color,
+          status = excluded.status,
+          archived_at = excluded.archived_at,
+          version = excluded.version,
+          updated_at = excluded.updated_at,
+          deleted_at = excluded.deleted_at;`,
         row.id,
         row.user_id,
         row.name,
@@ -379,10 +425,20 @@ async function applyRemoteRowToSqlite(
       break;
     case 'activities':
       await db.runAsync(
-        `INSERT OR REPLACE INTO activities (
+        `INSERT INTO activities (
           id, user_id, project_id, title, description, activity_date, status, source,
           version, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          project_id = excluded.project_id,
+          title = excluded.title,
+          description = excluded.description,
+          activity_date = excluded.activity_date,
+          status = excluded.status,
+          source = excluded.source,
+          version = excluded.version,
+          updated_at = excluded.updated_at,
+          deleted_at = excluded.deleted_at;`,
         row.id,
         row.user_id,
         row.project_id ?? null,
@@ -399,11 +455,24 @@ async function applyRemoteRowToSqlite(
       break;
     case 'time_sessions':
       await db.runAsync(
-        `INSERT OR REPLACE INTO time_sessions (
+        `INSERT INTO time_sessions (
           id, user_id, activity_id, source, status, started_at, ended_at, paused_at,
           accumulated_paused_seconds, duration_seconds, clock_anomaly, version,
           created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          activity_id = excluded.activity_id,
+          source = excluded.source,
+          status = excluded.status,
+          started_at = excluded.started_at,
+          ended_at = excluded.ended_at,
+          paused_at = excluded.paused_at,
+          accumulated_paused_seconds = excluded.accumulated_paused_seconds,
+          duration_seconds = excluded.duration_seconds,
+          clock_anomaly = excluded.clock_anomaly,
+          version = excluded.version,
+          updated_at = excluded.updated_at,
+          deleted_at = excluded.deleted_at;`,
         row.id,
         row.user_id,
         row.activity_id,
@@ -423,10 +492,18 @@ async function applyRemoteRowToSqlite(
       break;
     case 'daily_notes':
       await db.runAsync(
-        `INSERT OR REPLACE INTO daily_notes (
+        `INSERT INTO daily_notes (
           id, user_id, note_date, went_well, needs_attention, general_note,
           version, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          note_date = excluded.note_date,
+          went_well = excluded.went_well,
+          needs_attention = excluded.needs_attention,
+          general_note = excluded.general_note,
+          version = excluded.version,
+          updated_at = excluded.updated_at,
+          deleted_at = excluded.deleted_at;`,
         row.id,
         row.user_id,
         row.note_date,
@@ -441,10 +518,21 @@ async function applyRemoteRowToSqlite(
       break;
     case 'saved_reports':
       await db.runAsync(
-        `INSERT OR REPLACE INTO saved_reports (
+        `INSERT INTO saved_reports (
           id, user_id, report_type, title, start_date, end_date, project_id,
           generated_content, edited_content, version, created_at, updated_at, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          report_type = excluded.report_type,
+          title = excluded.title,
+          start_date = excluded.start_date,
+          end_date = excluded.end_date,
+          project_id = excluded.project_id,
+          generated_content = excluded.generated_content,
+          edited_content = excluded.edited_content,
+          version = excluded.version,
+          updated_at = excluded.updated_at,
+          deleted_at = excluded.deleted_at;`,
         row.id,
         row.user_id,
         row.report_type,
@@ -462,10 +550,18 @@ async function applyRemoteRowToSqlite(
       break;
     case 'reminders':
       await db.runAsync(
-        `INSERT OR REPLACE INTO reminders (
+        `INSERT INTO reminders (
           id, user_id, type, enabled, local_time, quiet_hours_enabled,
           quiet_start, quiet_end, version, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          enabled = excluded.enabled,
+          local_time = excluded.local_time,
+          quiet_hours_enabled = excluded.quiet_hours_enabled,
+          quiet_start = excluded.quiet_start,
+          quiet_end = excluded.quiet_end,
+          version = excluded.version,
+          updated_at = excluded.updated_at;`,
         row.id,
         row.user_id,
         row.type,

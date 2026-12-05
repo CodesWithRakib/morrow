@@ -51,6 +51,7 @@ export default function ActiveTimerDetailScreen() {
     queryClient.invalidateQueries({ queryKey: ['activities'] });
     queryClient.invalidateQueries({ queryKey: ['today'] });
     queryClient.invalidateQueries({ queryKey: ['projects'] });
+    queryClient.invalidateQueries({ queryKey: ['reports'] });
   };
 
   const handlePauseOrResume = async () => {

@@ -118,6 +118,7 @@ export default function ManualTimeEntryScreen() {
       queryClient.invalidateQueries({ queryKey: ['today'] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
       queryClient.invalidateQueries({ queryKey: ['calendarCounts'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       triggerSync();
       showToast({ message: 'Manual entry saved.', tone: 'success' });
       router.back();

@@ -73,7 +73,7 @@ export default function EditActivityScreen() {
     }
   }, [detailQuery.data, form]);
 
-  const { isDirty } = form.formState;
+  const { isDirty, dirtyFields } = form.formState;
 
   const requestLeave = useCallback(() => {
     if (isDirty && !savedSuccessfully) {
@@ -108,12 +108,15 @@ export default function EditActivityScreen() {
         activityDate: values.activityDate,
         status: values.status,
         description: values.description,
-        overrideDurationMinutes: values.overrideDurationMinutes,
+        overrideDurationMinutes: dirtyFields.overrideDurationMinutes
+          ? values.overrideDurationMinutes
+          : undefined,
       });
       setSavedSuccessfully(true);
       queryClient.invalidateQueries({ queryKey: ['activities'] });
       queryClient.invalidateQueries({ queryKey: ['today'] });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
       triggerSync();
       showToast({ message: 'Activity updated.', tone: 'success' });
       router.back();

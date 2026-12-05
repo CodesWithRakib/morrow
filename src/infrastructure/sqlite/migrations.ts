@@ -161,4 +161,20 @@ export const SQLITE_MIGRATIONS: SqliteMigration[] = [
       );`,
     ],
   },
+  {
+    version: 2,
+    name: 'recent_searches_user_scoped_pk',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS recent_searches_v2 (
+        user_id TEXT NOT NULL,
+        query TEXT NOT NULL,
+        searched_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, query)
+      );`,
+      `INSERT OR IGNORE INTO recent_searches_v2 (user_id, query, searched_at)
+       SELECT user_id, query, searched_at FROM recent_searches;`,
+      `DROP TABLE IF EXISTS recent_searches;`,
+      `ALTER TABLE recent_searches_v2 RENAME TO recent_searches;`,
+    ],
+  },
 ];

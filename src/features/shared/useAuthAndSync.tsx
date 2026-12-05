@@ -14,6 +14,7 @@ interface AuthContextValue {
   isReady: boolean;
   user: AuthSessionUser | null;
   profile: Profile | null;
+  profileLoading: boolean;
   syncStatus: 'synced' | 'syncing' | 'offline' | 'local_only' | 'conflict';
   pendingOutboxCount: number;
   conflictCount: number;
@@ -26,6 +27,7 @@ const AuthContext = createContext<AuthContextValue>({
   isReady: false,
   user: null,
   profile: null,
+  profileLoading: false,
   syncStatus: 'local_only',
   pendingOutboxCount: 0,
   conflictCount: 0,
@@ -135,6 +137,7 @@ export function AuthAndSyncProvider({ children }: { children: React.ReactNode })
   const signOut = useCallback(async () => {
     await authService.signOut();
     setUser(null);
+    useUiStore.getState().resetOnSignOut();
     queryClient.clear();
   }, [queryClient]);
 
@@ -144,6 +147,7 @@ export function AuthAndSyncProvider({ children }: { children: React.ReactNode })
         isReady,
         user,
         profile: profileQuery.data ?? null,
+        profileLoading: Boolean(user?.id) && profileQuery.isLoading,
         syncStatus,
         pendingOutboxCount,
         conflictCount,

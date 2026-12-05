@@ -12,6 +12,9 @@ import {
   authService,
 } from '@/infrastructure/auth/authSession';
 import { runMigrations, setTestDatabaseExecutor } from '@/infrastructure/sqlite/database';
+import {
+  searchAndSyncRepository,
+} from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
 import { profileRepository } from '@/infrastructure/sqlite/repositories/profileRepository';
 import { createInMemorySqliteExecutor } from '@/testing/nodeSqliteExecutor';
 
@@ -49,6 +52,16 @@ const mockGetSession = jest.fn();
 const mockUpdateUser = jest.fn();
 const mockSignOut = jest.fn().mockResolvedValue({ error: null });
 const mockResend = jest.fn();
+const mockMaybeSingle = jest.fn<Promise<{ data: Record<string, unknown> | null; error: null }>, []>(
+  async () => ({ data: null, error: null })
+);
+const mockFrom = jest.fn(() => ({
+  select: () => ({
+    eq: () => ({
+      maybeSingle: mockMaybeSingle,
+    }),
+  }),
+}));
 
 const mockSupabaseInstance = {
   auth: {
@@ -61,6 +74,7 @@ const mockSupabaseInstance = {
     signOut: mockSignOut,
     resend: mockResend,
   },
+  from: mockFrom,
 };
 
 jest.mock('@/infrastructure/supabase/client', () => ({
@@ -430,6 +444,50 @@ describe('Supabase Auth, Environment Policy, PKCE, Recovery & Offline Fallback',
       mode: 'supabase',
     });
     expect(await profileRepository.getById('persisted-user-1')).not.toBeNull();
+  });
+
+  test('login on a fresh device hydrates existing cloud profile without queuing onboarding_completed=false overwrite', async () => {
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: {
+        id: 'cloud-user-9',
+        display_name: 'Maya Cloud',
+        email: 'maya@example.com',
+        timezone: 'UTC',
+        locale: 'en-US',
+        work_type: 'freelancer',
+        working_style: 'client_retainers',
+        daily_target_minutes: 240,
+        theme_preference: 'dark',
+        week_starts_on: 1,
+        onboarding_completed: true,
+        version: 3,
+        created_at: '2026-12-01T00:00:00.000Z',
+        updated_at: '2026-12-04T00:00:00.000Z',
+      },
+      error: null,
+    });
+
+    mockSignInWithPassword.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: 'cloud-user-9',
+          email: 'maya@example.com',
+          user_metadata: { display_name: 'Maya Cloud' },
+        },
+        session: { access_token: 'tok-9' },
+      },
+      error: null,
+    });
+
+    await authService.signInWithEmail({
+      email: 'maya@example.com',
+      password: 'Password123',
+    });
+
+    const localProfile = await profileRepository.getById('cloud-user-9');
+    expect(localProfile?.onboarding_completed).toBe(true);
+    expect(localProfile?.theme_preference).toBe('dark');
+    expect(await searchAndSyncRepository.getOutboxCount('cloud-user-9')).toBe(0);
   });
 
   test('supabase client configures SecureStore, PKCE flow, autoRefreshToken, persistSession, and detectSessionInUrl: false', () => {
