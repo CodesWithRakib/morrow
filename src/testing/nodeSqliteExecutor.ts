@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { DbExecutor } from '@/infrastructure/sqlite/database';
+import { createTransactionQueue, type DbExecutor } from '@/infrastructure/sqlite/database';
 
 function sanitizeBindParams(params: unknown[]): (string | number | bigint | Uint8Array | null)[] {
   return params.map((p) => {
@@ -11,6 +11,7 @@ function sanitizeBindParams(params: unknown[]): (string | number | bigint | Uint
 
 export function createInMemorySqliteExecutor(): DbExecutor {
   const db = new DatabaseSync(':memory:');
+  const enqueueTx = createTransactionQueue();
 
   return {
     async execAsync(source: string): Promise<void> {
@@ -33,15 +34,17 @@ export function createInMemorySqliteExecutor(): DbExecutor {
       const row = stmt.get(...sanitizeBindParams(params));
       return (row as T | undefined) ?? null;
     },
-    async withTransactionAsync(task: () => Promise<void>): Promise<void> {
-      db.exec('BEGIN');
-      try {
-        await task();
-        db.exec('COMMIT');
-      } catch (err) {
-        db.exec('ROLLBACK');
-        throw err;
-      }
+    withTransactionAsync(task: () => Promise<void>): Promise<void> {
+      return enqueueTx(async () => {
+        db.exec('BEGIN');
+        try {
+          await task();
+          db.exec('COMMIT');
+        } catch (err) {
+          db.exec('ROLLBACK');
+          throw err;
+        }
+      });
     },
   };
 }

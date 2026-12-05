@@ -15,6 +15,12 @@ export const PROJECT_TYPES = ['client', 'product', 'internal', 'learning'] as co
 export const WORK_TYPES = ['developer', 'freelancer', 'both', 'other'] as const;
 export const WORKING_STYLES = ['deep_focus', 'client_retainers', 'mixed', 'flexible'] as const;
 
+export const passwordRuleSchema = z
+  .string()
+  .min(8, 'Password must be at least 8 characters.')
+  .regex(/[A-Za-z]/, 'Password must include at least one letter.')
+  .regex(/\d/, 'Password must include at least one number.');
+
 export const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.'),
   password: z.string().min(1, 'Password is required.'),
@@ -28,11 +34,7 @@ export const signupSchema = z
       .min(2, 'Name must be at least 2 characters.')
       .max(80, 'Name must be 80 characters or fewer.'),
     email: z.string().trim().email('Enter a valid email address.'),
-    password: z
-      .string()
-      .min(8, 'Password must be at least 8 characters.')
-      .regex(/[A-Za-z]/, 'Password must include at least one letter.')
-      .regex(/\d/, 'Password must include at least one number.'),
+    password: passwordRuleSchema,
     confirmPassword: z.string().min(1, 'Please confirm your password.'),
     acceptTerms: z.boolean().refine((v) => v === true, {
       message: 'Please accept the Terms and Privacy Policy to continue.',
@@ -46,6 +48,16 @@ export const signupSchema = z
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.'),
 });
+
+export const resetPasswordSchema = z
+  .object({
+    password: passwordRuleSchema,
+    confirmPassword: z.string().min(1, 'Please confirm your password.'),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: 'Passwords do not match.',
+    path: ['confirmPassword'],
+  });
 
 export const workPreferencesSchema = z.object({
   workType: z.enum(WORK_TYPES),
@@ -171,6 +183,7 @@ export const reportEditorSchema = z.object({
 export type LoginFormValues = z.infer<typeof loginSchema>;
 export type SignupFormValues = z.infer<typeof signupSchema>;
 export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>;
 export type ProjectFormValues = z.infer<typeof projectSchema>;
 export type QuickNoteFormValues = z.infer<typeof quickNoteSchema>;
 export type ManualActivityFormValues = z.infer<typeof manualActivitySchema>;

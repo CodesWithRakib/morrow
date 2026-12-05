@@ -84,13 +84,16 @@ export default function TodayScreen() {
     queryFn: () => dailyNoteRepository.getByDate(user!.id, todayStr),
   });
 
+  const userId = user?.id;
+
   useFocusEffect(
     useCallback(() => {
       setNowMs(Date.now());
-      activitiesQuery.refetch();
-      activeTimerQuery.refetch();
-      reflectionQuery.refetch();
-    }, [activitiesQuery, activeTimerQuery, reflectionQuery])
+      if (!userId) return;
+      void queryClient.invalidateQueries({ queryKey: ['today', userId, todayStr] });
+      void queryClient.invalidateQueries({ queryKey: ['activeTimer', userId] });
+      void queryClient.invalidateQueries({ queryKey: ['dailyNote', userId, todayStr] });
+    }, [queryClient, todayStr, userId])
   );
 
   const activeCtx = activeTimerQuery.data;

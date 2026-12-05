@@ -51,6 +51,7 @@ export function getSupabaseClient(): SupabaseClient | null {
     clientInstance = createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
         storage: secureStoreAdapter,
+        flowType: 'pkce',
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,

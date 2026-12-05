@@ -82,6 +82,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     extra: {
       appEnv: APP_ENV,
+      authEmailVerification: process.env.EXPO_PUBLIC_AUTH_EMAIL_VERIFICATION ?? '',
       eas: {
         projectId: process.env.EXPO_PUBLIC_EAS_PROJECT_ID ?? '',
       },

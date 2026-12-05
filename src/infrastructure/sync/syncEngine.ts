@@ -52,8 +52,9 @@ function normalizePayloadForPostgres(
   return copy;
 }
 
-export const syncEngine = {
-  async syncNow(userId: string): Promise<SyncRunResult> {
+const inFlightSyncs = new Map<string, Promise<SyncRunResult>>();
+
+async function executeSyncNow(userId: string): Promise<SyncRunResult> {
     const db = await getDatabase();
     const pendingRow = await db.getFirstAsync<{ cnt: number }>(
       `SELECT COUNT(*) AS cnt FROM sync_outbox WHERE user_id = ? AND status IN ('pending', 'processing');`,
@@ -261,6 +262,21 @@ export const syncEngine = {
         message: err instanceof Error ? err.message : 'Sync failed',
       };
     }
+}
+
+export const syncEngine = {
+  syncNow(userId: string): Promise<SyncRunResult> {
+    const existing = inFlightSyncs.get(userId);
+    if (existing) {
+      return existing;
+    }
+    const run = executeSyncNow(userId).finally(() => {
+      if (inFlightSyncs.get(userId) === run) {
+        inFlightSyncs.delete(userId);
+      }
+    });
+    inFlightSyncs.set(userId, run);
+    return run;
   },
 
   async resolveConflict(

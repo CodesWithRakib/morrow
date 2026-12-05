@@ -12,6 +12,15 @@ export interface DbExecutor {
 let dbPromise: Promise<DbExecutor> | null = null;
 let overrideDb: DbExecutor | null = null;
 
+export function createTransactionQueue() {
+  let tail: Promise<void> = Promise.resolve();
+  return function enqueueTransaction(run: () => Promise<void>): Promise<void> {
+    const next = tail.then(run);
+    tail = next.catch(() => undefined);
+    return next;
+  };
+}
+
 /**
  * Allows injecting an in-memory/test SQLite adapter during Jest integration tests.
  */
@@ -51,6 +60,7 @@ export async function getDatabase(): Promise<DbExecutor> {
   if (!dbPromise) {
     dbPromise = (async () => {
       const db = await SQLite.openDatabaseAsync('morrow.db');
+      const enqueueTx = createTransactionQueue();
       const executor: DbExecutor = {
         execAsync: (sql) => db.execAsync(sql),
         runAsync: (sql, ...params) => db.runAsync(sql, ...(params as SQLite.SQLiteBindValue[])),
@@ -58,7 +68,9 @@ export async function getDatabase(): Promise<DbExecutor> {
           db.getAllAsync<T>(sql, ...(params as SQLite.SQLiteBindValue[])),
         getFirstAsync: <T>(sql: string, ...params: unknown[]) =>
           db.getFirstAsync<T>(sql, ...(params as SQLite.SQLiteBindValue[])),
-        withTransactionAsync: (task) => db.withTransactionAsync(task),
+        // expo-sqlite's withTransactionAsync issues BEGIN/COMMIT without mutual exclusion;
+        // serialize transactions on the shared connection to avoid nested BEGIN errors.
+        withTransactionAsync: (task) => enqueueTx(() => db.withTransactionAsync(task)),
       };
       await runMigrations(executor);
       return executor;

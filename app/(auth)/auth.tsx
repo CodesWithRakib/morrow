@@ -22,6 +22,7 @@ import {
 import { useAuth } from '@/features/shared/useAuthAndSync';
 import { useUiStore } from '@/features/shared/uiStore';
 import { authService } from '@/infrastructure/auth/authSession';
+import { AppError } from '@/shared/types/errors';
 import { profileRepository } from '@/infrastructure/sqlite/repositories/profileRepository';
 import { reminderRepository } from '@/infrastructure/sqlite/repositories/notesAndReportsRepository';
 
@@ -36,6 +37,8 @@ export default function AuthScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const cloudConfigured = authService.isCloudConfigured();
@@ -78,7 +81,11 @@ export default function AuthScreen() {
       showToast({ message: 'Welcome back to Morrow.', tone: 'success' });
       router.replace('/');
     } catch (e) {
-      setServerError(e instanceof Error ? e.message : 'Unable to sign in.');
+      const msg = e instanceof Error ? e.message : 'Unable to sign in.';
+      setServerError(msg);
+      if (e instanceof AppError && e.code === 'AUTH_EMAIL_NOT_VERIFIED') {
+        setPendingVerificationEmail(values.email.trim());
+      }
     } finally {
       setSubmitting(false);
     }
@@ -96,9 +103,13 @@ export default function AuthScreen() {
       });
 
       if (res.needsEmailVerification) {
+        setPendingVerificationEmail(values.email.trim());
         setVerificationNotice(
-          'Account created. Check your inbox to verify your email, then sign in.'
+          res.policyMismatch
+            ? 'Account created, but email confirmation is still enabled in Supabase Dashboard. Disable "Confirm email" in Auth → Providers → Email for instant dev signup, or check your inbox.'
+            : `Account created. Check ${values.email.trim()} to verify your email, then sign in.`
         );
+        loginForm.setValue('email', values.email.trim());
         setMode('signin');
         return;
       }
@@ -106,6 +117,7 @@ export default function AuthScreen() {
       if (res.user) {
         await applyOnboardingPrefs(res.user.id);
         await refreshSession();
+        showToast({ message: 'Account created. Welcome to Morrow.', tone: 'success' });
         router.replace('/(onboarding)/first-project');
       }
     } catch (e) {
@@ -204,16 +216,58 @@ export default function AuthScreen() {
           <View
             style={[
               styles.noticeBox,
-              { backgroundColor: colors.surface, borderColor: colors.success },
+              { backgroundColor: colors.surface, borderColor: colors.success, gap: SPACING.sm },
             ]}
           >
             <Text style={[TYPOGRAPHY.body, { color: colors.foreground }]}>
               {verificationNotice}
             </Text>
+            {pendingVerificationEmail ? (
+              <SecondaryButton
+                label="Resend verification email"
+                loading={resending}
+                onPress={async () => {
+                  setResending(true);
+                  try {
+                    await authService.resendVerificationEmail(pendingVerificationEmail);
+                    showToast({ message: 'Verification email resent.', tone: 'success' });
+                  } catch (e) {
+                    setServerError(
+                      e instanceof Error ? e.message : 'Could not resend verification email.'
+                    );
+                  } finally {
+                    setResending(false);
+                  }
+                }}
+              />
+            ) : null}
           </View>
         ) : null}
 
-        {serverError ? <ErrorState title="Authentication issue" message={serverError} /> : null}
+        {serverError ? (
+          <View style={{ gap: SPACING.sm }}>
+            <ErrorState title="Authentication issue" message={serverError} />
+            {pendingVerificationEmail && !verificationNotice ? (
+              <SecondaryButton
+                label="Resend verification email"
+                loading={resending}
+                onPress={async () => {
+                  setResending(true);
+                  try {
+                    await authService.resendVerificationEmail(pendingVerificationEmail);
+                    showToast({ message: 'Verification email resent.', tone: 'success' });
+                  } catch (e) {
+                    setServerError(
+                      e instanceof Error ? e.message : 'Could not resend verification email.'
+                    );
+                  } finally {
+                    setResending(false);
+                  }
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
 
         {mode === 'signup' ? (
           <View style={styles.form}>

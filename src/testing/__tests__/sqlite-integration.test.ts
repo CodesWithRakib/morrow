@@ -119,4 +119,40 @@ describe('SQLite Persistence & Offline Outbox Integration', () => {
     expect(exported.daily_notes).toHaveLength(1);
     expect(exported.saved_reports).toHaveLength(1);
   });
+
+  test('serializes concurrent transactions and prevents duplicate profile/note insert races', async () => {
+    const userC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const [p1, p2, proj, note1, note2] = await Promise.all([
+      profileRepository.ensureProfile({
+        id: userC,
+        displayName: 'Concurrent User',
+        email: 'c@example.com',
+      }),
+      profileRepository.ensureProfile({
+        id: userC,
+        displayName: 'Concurrent User',
+        email: 'c@example.com',
+      }),
+      projectRepository.create(userC, { name: 'Parallel Project', color: 'olive' }),
+      dailyNoteRepository.upsert(userC, {
+        noteDate: '2026-12-05',
+        wentWell: 'First write',
+        needsAttention: '',
+        generalNote: '',
+      }),
+      dailyNoteRepository.upsert(userC, {
+        noteDate: '2026-12-05',
+        wentWell: 'Second write',
+        needsAttention: 'Updated',
+        generalNote: '',
+      }),
+    ]);
+
+    expect(p1.id).toBe(userC);
+    expect(p2.id).toBe(userC);
+    expect(proj.name).toBe('Parallel Project');
+    expect(note1.note_date).toBe('2026-12-05');
+    expect(note2.note_date).toBe('2026-12-05');
+    expect(note2.went_well).toBe('Second write');
+  });
 });

@@ -45,7 +45,7 @@ export default function ForgotPasswordScreen() {
       <View style={styles.content}>
         <EditorialTitle
           title="Reset password"
-          subtitle="Enter your account email and we will send recovery instructions."
+          subtitle="Enter your account email and we will send recovery instructions when email delivery is enabled."
         />
 
         {error ? <ErrorState message={error} /> : null}

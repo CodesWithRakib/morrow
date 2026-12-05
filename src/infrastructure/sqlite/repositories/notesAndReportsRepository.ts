@@ -37,20 +37,26 @@ export const dailyNoteRepository = {
       generalNote: string;
     }
   ): Promise<DailyNote> {
-    const existing = await this.getByDate(userId, input.noteDate);
-    const now = new Date().toISOString();
     const db = await getDatabase();
+    let resultNote!: DailyNote;
 
-    if (existing) {
-      const updated: DailyNote = {
-        ...existing,
-        went_well: input.wentWell,
-        needs_attention: input.needsAttention,
-        general_note: input.generalNote,
-        version: existing.version + 1,
-        updated_at: now,
-      };
-      await db.withTransactionAsync(async () => {
+    await db.withTransactionAsync(async () => {
+      const existing = await db.getFirstAsync<DailyNote>(
+        `SELECT * FROM daily_notes WHERE user_id = ? AND note_date = ? AND deleted_at IS NULL;`,
+        userId,
+        input.noteDate
+      );
+      const now = new Date().toISOString();
+
+      if (existing) {
+        const updated: DailyNote = {
+          ...existing,
+          went_well: input.wentWell,
+          needs_attention: input.needsAttention,
+          general_note: input.generalNote,
+          version: existing.version + 1,
+          updated_at: now,
+        };
         await db.runAsync(
           `UPDATE daily_notes SET
             went_well = ?, needs_attention = ?, general_note = ?, version = ?, updated_at = ?
@@ -70,24 +76,23 @@ export const dailyNoteRepository = {
           operation: 'upsert',
           payload: updated,
         });
-      });
-      return updated;
-    }
+        resultNote = updated;
+        return;
+      }
 
-    const created: DailyNote = {
-      id: generateUuid(),
-      user_id: userId,
-      note_date: input.noteDate,
-      went_well: input.wentWell,
-      needs_attention: input.needsAttention,
-      general_note: input.generalNote,
-      version: 1,
-      created_at: now,
-      updated_at: now,
-      deleted_at: null,
-    };
+      const created: DailyNote = {
+        id: generateUuid(),
+        user_id: userId,
+        note_date: input.noteDate,
+        went_well: input.wentWell,
+        needs_attention: input.needsAttention,
+        general_note: input.generalNote,
+        version: 1,
+        created_at: now,
+        updated_at: now,
+        deleted_at: null,
+      };
 
-    await db.withTransactionAsync(async () => {
       await db.runAsync(
         `INSERT INTO daily_notes (
           id, user_id, note_date, went_well, needs_attention, general_note,
@@ -110,9 +115,10 @@ export const dailyNoteRepository = {
         operation: 'upsert',
         payload: created,
       });
+      resultNote = created;
     });
 
-    return created;
+    return resultNote;
   },
 };
 
@@ -255,33 +261,45 @@ export const reminderRepository = {
       >
     >
   ): Promise<ReminderPreference> {
-    const all = await this.list(userId);
-    const existing = all.find((r) => r.type === type);
-    const now = new Date().toISOString();
     const db = await getDatabase();
-
-    const next: ReminderPreference = existing
-      ? {
-          ...existing,
-          ...patch,
-          version: existing.version + 1,
-          updated_at: now,
-        }
-      : {
-          id: generateUuid(),
-          user_id: userId,
-          type,
-          enabled: patch.enabled ?? false,
-          local_time: patch.local_time ?? (type === 'daily_log' ? '18:00' : '20:00'),
-          quiet_hours_enabled: patch.quiet_hours_enabled ?? false,
-          quiet_start: patch.quiet_start ?? '22:00',
-          quiet_end: patch.quiet_end ?? '08:00',
-          version: 1,
-          created_at: now,
-          updated_at: now,
-        };
+    let next!: ReminderPreference;
 
     await db.withTransactionAsync(async () => {
+      const existingRow = await db.getFirstAsync<ReminderRow>(
+        `SELECT * FROM reminders WHERE user_id = ? AND type = ?;`,
+        userId,
+        type
+      );
+      const existing: ReminderPreference | undefined = existingRow
+        ? {
+            ...existingRow,
+            enabled: existingRow.enabled === 1,
+            quiet_hours_enabled: existingRow.quiet_hours_enabled === 1,
+          }
+        : undefined;
+      const now = new Date().toISOString();
+
+      next = existing
+        ? {
+            ...existing,
+            ...patch,
+            version: existing.version + 1,
+            updated_at: now,
+          }
+        : {
+            id: generateUuid(),
+            user_id: userId,
+            type,
+            enabled: patch.enabled ?? false,
+            local_time: patch.local_time ?? (type === 'daily_log' ? '18:00' : '20:00'),
+            quiet_hours_enabled: patch.quiet_hours_enabled ?? false,
+            quiet_start: patch.quiet_start ?? '22:00',
+            quiet_end: patch.quiet_end ?? '08:00',
+            version: 1,
+            created_at: now,
+            updated_at: now,
+          };
+
       if (existing) {
         await db.runAsync(
           `UPDATE reminders SET

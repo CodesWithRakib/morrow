@@ -64,7 +64,17 @@ export const profileRepository = {
     };
 
     const db = await getDatabase();
+    let resultProfile = profile;
     await db.withTransactionAsync(async () => {
+      const existingInside = await db.getFirstAsync<ProfileRow>(
+        `SELECT * FROM profiles WHERE id = ?;`,
+        params.id
+      );
+      if (existingInside) {
+        resultProfile = mapProfileRow(existingInside);
+        return;
+      }
+
       await db.runAsync(
         `INSERT INTO profiles (
           id, display_name, email, timezone, locale, work_type, working_style,
@@ -95,7 +105,7 @@ export const profileRepository = {
       });
     });
 
-    return profile;
+    return resultProfile;
   },
 
   async updateProfile(
